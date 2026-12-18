@@ -7,8 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Telephony
-import android.telephony.SmsManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -76,8 +76,10 @@ import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private var isDefaultSmsApp by mutableStateOf(false)
+    private var hasContactsPermission by mutableStateOf(false)
     private var refreshToken by mutableIntStateOf(0)
     private var incomingAddress by mutableStateOf<String?>(null)
+    private var pickedContact by mutableStateOf<Pair<String, String?>?>(null)
     private var pendingSms by mutableStateOf<Pair<String, String>?>(null)
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -103,6 +105,29 @@ class MainActivity : ComponentActivity() {
         else if (!granted) toast("برای ارسال پیامک، اجازهٔ ارسال پیامک لازم است.")
     }
 
+    private val contactsPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasContactsPermission = granted
+        refreshToken++
+    }
+
+    private val contactPickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val uri = result.data?.data ?: return@registerForActivityResult
+        contentResolver.query(
+            uri,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val number = cursor.getString(0)?.trim().orEmpty()
+                val name = cursor.getString(1)?.trim()?.takeIf(String::isNotBlank)
+                if (number.isNotBlank()) pickedContact = number to name
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updateDefaultRole()
@@ -111,9 +136,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             SmsApp(
                 isDefaultSmsApp = isDefaultSmsApp,
+                hasContactsPermission = hasContactsPermission,
                 refreshToken = refreshToken,
                 initialAddress = incomingAddress,
+                pickedContact = pickedContact,
                 onRequestDefault = ::requestDefaultSmsApp,
+                onRequestContactsPermission = ::requestContactsPermission,
+                onPickContact = ::pickContact,
+                onClearPickedContact = { pickedContact = null },
                 onSendMessage = ::sendMessage,
                 onRefresh = { refreshToken++ },
             )
@@ -142,6 +172,7 @@ class MainActivity : ComponentActivity() {
             false
         }
         isDefaultSmsApp = providerDefault || roleHeld
+        hasContactsPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun requestDefaultSmsApp() {
@@ -169,6 +200,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestSmsPermissions() {
         val required = buildList {
+            add(Manifest.permission.READ_CONTACTS)
             add(Manifest.permission.READ_SMS)
             add(Manifest.permission.RECEIVE_SMS)
             add(Manifest.permission.SEND_SMS)
@@ -177,6 +209,21 @@ class MainActivity : ComponentActivity() {
             }
         }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (required.isNotEmpty()) smsPermissionsLauncher.launch(required.toTypedArray())
+    }
+
+    private fun requestContactsPermission() {
+        if (hasContactsPermission) return
+        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+    }
+
+    private fun pickContact() {
+        try {
+            contactPickerLauncher.launch(
+                Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
+            )
+        } catch (_: Exception) {
+            toast("فهرست مخاطبین در این دستگاه در دسترس نیست.")
+        }
     }
 
     private fun sendMessage(address: String, body: String) {
@@ -221,9 +268,14 @@ private val AppColors = lightColorScheme(
 @Composable
 private fun SmsApp(
     isDefaultSmsApp: Boolean,
+    hasContactsPermission: Boolean,
     refreshToken: Int,
     initialAddress: String?,
+    pickedContact: Pair<String, String?>?,
     onRequestDefault: () -> Unit,
+    onRequestContactsPermission: () -> Unit,
+    onPickContact: () -> Unit,
+    onClearPickedContact: () -> Unit,
     onSendMessage: (String, String) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -234,8 +286,22 @@ private fun SmsApp(
             var composingNew by rememberSaveable { mutableStateOf(false) }
             var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
             var thread by remember { mutableStateOf(emptyList<SmsItem>()) }
+            var threadContactName by remember(selectedAddress) { mutableStateOf<String?>(pickedContact?.second) }
             var loadError by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
+
+            LaunchedEffect(selectedAddress, refreshToken, hasContactsPermission, pickedContact) {
+                val address = selectedAddress
+                val chosenName = pickedContact?.takeIf { it.first == address }?.second?.takeIf(String::isNotBlank)
+                threadContactName = when {
+                    chosenName != null -> chosenName
+                    address == null -> pickedContact?.second
+                    hasContactsPermission -> withContext(Dispatchers.IO) {
+                        runCatching { SmsRepository.lookupContactName(context, address) }.getOrNull()
+                    }
+                    else -> null
+                }
+            }
 
             LaunchedEffect(refreshToken, selectedAddress, isDefaultSmsApp) {
                 if (!isDefaultSmsApp) {
@@ -266,9 +332,18 @@ private fun SmsApp(
                     TopAppBar(
                         title = {
                             Column {
-                                Text(if (selectedAddress != null || composingNew) "پیامک" else "پیام‌ها", fontWeight = FontWeight.Bold)
-                                if (selectedAddress != null) {
+                                Text(
+                                    when {
+                                        selectedAddress != null -> threadContactName ?: selectedAddress!!
+                                        composingNew -> pickedContact?.second ?: "پیام جدید"
+                                        else -> "پیام‌ها"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (selectedAddress != null && threadContactName != null) {
                                     Text(selectedAddress!!, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else if (composingNew && pickedContact != null) {
+                                    Text(pickedContact.first, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         },
@@ -277,6 +352,7 @@ private fun SmsApp(
                                 TextButton(onClick = {
                                     selectedAddress = null
                                     composingNew = false
+                                    onClearPickedContact()
                                     onRefresh()
                                 }) { Text("بازگشت") }
                             }
@@ -289,7 +365,10 @@ private fun SmsApp(
                 floatingActionButton = {
                     if (selectedAddress == null && !composingNew) {
                         FloatingActionButton(
-                            onClick = { composingNew = true },
+                            onClick = {
+                                onClearPickedContact()
+                                composingNew = true
+                            },
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color.White,
                         ) { Text("پیام جدید +", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
@@ -301,6 +380,8 @@ private fun SmsApp(
                         ThreadScreen(
                             address = selectedAddress,
                             items = thread,
+                            pickedContact = pickedContact,
+                            onPickContact = onPickContact,
                             onSend = { address, body ->
                                 onSendMessage(address, body)
                                 if (selectedAddress == null) {
@@ -318,9 +399,11 @@ private fun SmsApp(
                     else -> {
                         InboxScreen(
                             isDefaultSmsApp = isDefaultSmsApp,
+                            hasContactsPermission = hasContactsPermission,
                             conversations = conversations,
                             loadError = loadError,
                             onRequestDefault = onRequestDefault,
+                            onRequestContactsPermission = onRequestContactsPermission,
                             onOpen = { selectedAddress = it },
                             modifier = Modifier.fillMaxSize().padding(padding),
                         )
@@ -334,12 +417,22 @@ private fun SmsApp(
 @Composable
 private fun InboxScreen(
     isDefaultSmsApp: Boolean,
+    hasContactsPermission: Boolean,
     conversations: List<Conversation>,
     loadError: String?,
     onRequestDefault: () -> Unit,
+    onRequestContactsPermission: () -> Unit,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val filteredConversations = remember(conversations, searchQuery) {
+        conversations.filter { conversation ->
+            conversation.address.contains(searchQuery, ignoreCase = true) ||
+                conversation.displayName.orEmpty().contains(searchQuery, ignoreCase = true) ||
+                conversation.lastMessage.contains(searchQuery, ignoreCase = true)
+        }
+    }
     Column(modifier = modifier.padding(horizontal = 18.dp)) {
         if (!isDefaultSmsApp) {
             Card(
@@ -359,12 +452,36 @@ private fun InboxScreen(
                 }
             }
         } else {
-            Text("گفتگوهای اخیر", modifier = Modifier.padding(top = 18.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (!hasContactsPermission) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("برای نمایش نام مخاطبان، دسترسی مخاطبین را فعال کنید.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onRequestContactsPermission) { Text("اجازه") }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("جست‌وجوی نام، شماره یا پیام") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                shape = RoundedCornerShape(18.dp),
+            )
+            Text("گفتگوها", modifier = Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             when {
                 loadError != null -> EmptyMessage(loadError)
-                conversations.isEmpty() -> EmptyMessage("هنوز گفتگویی ندارید. برای شروع، روی «پیام جدید +» بزنید.")
+                filteredConversations.isEmpty() && searchQuery.isNotBlank() -> EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
+                filteredConversations.isEmpty() -> EmptyMessage("هنوز گفتگویی ندارید. برای شروع، روی «پیام جدید +» بزنید.")
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(conversations, key = { it.address }) { conversation ->
+                    items(filteredConversations, key = { it.address }) { conversation ->
                         ConversationCard(conversation = conversation, onClick = { onOpen(conversation.address) })
                     }
                 }
@@ -388,11 +505,14 @@ private fun ConversationCard(conversation: Conversation, onClick: () -> Unit) {
                 modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(conversation.address.take(1), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text((conversation.displayName ?: conversation.address).take(1), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(conversation.address, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(conversation.displayName ?: conversation.address, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (conversation.displayName != null) {
+                    Text(conversation.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(conversation.lastMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -406,12 +526,17 @@ private fun ConversationCard(conversation: Conversation, onClick: () -> Unit) {
 private fun ThreadScreen(
     address: String?,
     items: List<SmsItem>,
+    pickedContact: Pair<String, String?>?,
+    onPickContact: () -> Unit,
     onSend: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var recipient by rememberSaveable(address) { mutableStateOf(address.orEmpty()) }
     var message by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(pickedContact, address) {
+        if (address == null && pickedContact != null) recipient = pickedContact.first
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(items.size) {
         if (items.isNotEmpty()) listState.animateScrollToItem(items.lastIndex)
@@ -419,15 +544,22 @@ private fun ThreadScreen(
 
     Column(modifier = modifier) {
         if (address == null) {
-            OutlinedTextField(
-                value = recipient,
-                onValueChange = { recipient = it },
-                label = { Text("شمارهٔ گیرنده") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                singleLine = true,
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(16.dp),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = recipient,
+                    onValueChange = { recipient = it },
+                    label = { Text("شمارهٔ گیرنده") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                TextButton(onClick = onPickContact) { Text("مخاطبین") }
+            }
         }
         if (items.isEmpty() && address != null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

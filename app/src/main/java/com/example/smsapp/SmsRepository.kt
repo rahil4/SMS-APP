@@ -2,11 +2,16 @@ package com.example.smsapp
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.BaseColumns
+import android.provider.ContactsContract
 import android.provider.Telephony
+import androidx.core.content.ContextCompat
 import android.telephony.SmsManager
 import java.util.LinkedHashMap
 
@@ -23,6 +28,7 @@ internal data class SmsItem(
 
 internal data class Conversation(
     val address: String,
+    val displayName: String?,
     val lastMessage: String,
     val date: Long,
 )
@@ -51,6 +57,7 @@ internal object SmsRepository {
                 if (!latestByAddress.containsKey(address)) {
                     latestByAddress[address] = Conversation(
                         address = address,
+                        displayName = lookupContactName(context, address),
                         lastMessage = cursor.getString(2).orEmpty(),
                         date = cursor.getLong(3),
                     )
@@ -58,6 +65,26 @@ internal object SmsRepository {
             }
         }
         return latestByAddress.values.toList()
+    }
+
+    fun lookupContactName(context: Context, number: String): String? {
+        if (number.isBlank() || number == "شمارهٔ ناشناس" ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) return null
+
+        val lookupUri = Uri.withAppendedPath(
+            ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+            Uri.encode(number),
+        )
+        return context.contentResolver.query(
+            lookupUri,
+            arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.takeIf(String::isNotBlank) else null
+        }
     }
 
     fun loadThread(context: Context, address: String): List<SmsItem> {
