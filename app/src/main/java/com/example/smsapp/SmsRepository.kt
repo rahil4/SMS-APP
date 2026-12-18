@@ -110,6 +110,15 @@ internal object SmsRepository {
         return items.asReversed()
     }
 
+    fun deleteMessage(context: Context, messageId: Long): Boolean {
+        require(messageId > 0) { "شناسهٔ پیام معتبر نیست." }
+        return context.contentResolver.delete(
+            Telephony.Sms.CONTENT_URI,
+            "${BaseColumns._ID} = ?",
+            arrayOf(messageId.toString()),
+        ) > 0
+    }
+
     @SuppressLint("MissingPermission")
     fun send(context: Context, address: String, body: String) {
         require(address.isNotBlank()) { "شمارهٔ گیرنده را وارد کنید." }

@@ -37,9 +37,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -54,6 +57,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -66,6 +72,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -337,6 +345,7 @@ private fun SmsApp(
     MaterialTheme(colorScheme = AppColors) {
         androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             val context = LocalContext.current
+            val keyboardController = LocalSoftwareKeyboardController.current
             var selectedAddress by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
             var composingNew by rememberSaveable { mutableStateOf(false) }
             var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
@@ -349,7 +358,19 @@ private fun SmsApp(
             var updateMessage by remember { mutableStateOf<String?>(null) }
             var isRefreshing by remember { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
+            var showSearch by rememberSaveable { mutableStateOf(false) }
+            var searchQuery by rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
+
+            fun closeSearch() {
+                keyboardController?.hide()
+                showSearch = false
+                searchQuery = ""
+            }
+
+            fun toggleSearch() {
+                if (showSearch) closeSearch() else showSearch = true
+            }
 
             fun requestRefresh() {
                 isRefreshing = true
@@ -368,6 +389,26 @@ private fun SmsApp(
                     updateMessage = "بررسی نسخهٔ جدید ممکن نشد؛ اتصال اینترنت را بررسی کنید."
                 } finally {
                     isCheckingUpdate = false
+                }
+            }
+
+            fun deleteSms(messageId: Long) {
+                scope.launch {
+                    try {
+                        val deleted = withContext(Dispatchers.IO) {
+                            SmsRepository.deleteMessage(context, messageId)
+                        }
+                        if (deleted) {
+                            Toast.makeText(context, "پیامک حذف شد.", Toast.LENGTH_SHORT).show()
+                            requestRefresh()
+                        } else {
+                            Toast.makeText(context, "پیامک پیدا نشد یا حذف نشد.", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "برای حذف پیامک، برنامه باید پیامک پیش‌فرض باشد.", Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "حذف پیامک ناموفق بود.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
 
@@ -439,34 +480,34 @@ private fun SmsApp(
                 topBar = {
                     TopAppBar(
                         title = {
-                            Column {
-                                Text(
-                                    when {
-                                        showSettings -> "تنظیمات"
-                                        selectedAddress != null -> threadContactName ?: selectedAddress!!
-                                        composingNew -> pickedContact?.second ?: "پیام جدید"
-                                        else -> "پیام‌ها"
-                                    },
-                                    fontWeight = FontWeight.Bold,
-                                    style = if (selectedAddress != null && threadContactName == null) {
-                                        MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr)
-                                    } else {
-                                        MaterialTheme.typography.titleLarge
-                                    },
-                                )
-                                if (selectedAddress != null && threadContactName != null) {
+                            when {
+                                showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
+                                selectedAddress != null || composingNew -> Column {
                                     Text(
-                                        selectedAddress!!,
-                                        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        if (selectedAddress != null) threadContactName ?: selectedAddress!!
+                                        else pickedContact?.second ?: "پیام جدید",
+                                        fontWeight = FontWeight.Bold,
+                                        style = if (selectedAddress != null && threadContactName == null) {
+                                            MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr)
+                                        } else {
+                                            MaterialTheme.typography.titleLarge
+                                        },
                                     )
-                                } else if (composingNew && pickedContact != null) {
-                                    Text(
-                                        pickedContact.first,
-                                        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    if (selectedAddress != null && threadContactName != null) {
+                                        Text(
+                                            selectedAddress!!,
+                                            style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    } else if (composingNew && pickedContact != null) {
+                                        Text(
+                                            pickedContact.first,
+                                            style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
+                                else -> Spacer(Modifier.width(1.dp))
                             }
                         },
                         navigationIcon = {
@@ -484,7 +525,17 @@ private fun SmsApp(
                             }
                         },
                         actions = {
-                            if (!showSettings && (selectedAddress != null || composingNew)) {
+                            if (!showSettings && selectedAddress == null && !composingNew) {
+                                IconButton(onClick = ::toggleSearch) {
+                                    Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
+                                }
+                                IconButton(onClick = {
+                                    closeSearch()
+                                    showSettings = true
+                                }) {
+                                    Icon(Icons.Filled.Settings, contentDescription = "تنظیمات")
+                                }
+                            } else if (!showSettings) {
                                 TextButton(onClick = ::requestRefresh) { Text("تازه‌سازی") }
                             }
                         },
@@ -494,6 +545,7 @@ private fun SmsApp(
                     if (selectedAddress == null && !composingNew && !showSettings) {
                         FloatingActionButton(
                             onClick = {
+                                closeSearch()
                                 onClearPickedContact()
                                 composingNew = true
                             },
@@ -520,6 +572,7 @@ private fun SmsApp(
                             items = thread,
                             pickedContact = pickedContact,
                             onPickContact = onPickContact,
+                            onDeleteMessage = ::deleteSms,
                             onSend = { address, body ->
                                 onSendMessage(address, body)
                                 if (selectedAddress == null) {
@@ -541,18 +594,20 @@ private fun SmsApp(
                             conversations = conversations,
                             loadError = loadError,
                             availableUpdate = availableUpdate,
-                            isCheckingUpdate = isCheckingUpdate,
                             isDownloadingUpdate = isDownloadingUpdate,
-                            updateMessage = updateMessage,
                             isRefreshing = isRefreshing,
-                            currentVersion = BuildConfig.VERSION_NAME,
+                            showSearch = showSearch,
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
+                            onCloseSearch = ::closeSearch,
                             onRefresh = ::requestRefresh,
-                            onOpenSettings = { showSettings = true },
-                            onCheckUpdates = { scope.launch { checkForUpdates() } },
                             onInstallUpdate = { update -> downloadAndInstall(update) },
                             onRequestDefault = onRequestDefault,
                             onRequestContactsPermission = onRequestContactsPermission,
-                            onOpen = { selectedAddress = it },
+                            onOpen = { address ->
+                                closeSearch()
+                                selectedAddress = address
+                            },
                             modifier = Modifier.fillMaxSize().padding(padding),
                         )
                     }
@@ -570,22 +625,24 @@ private fun InboxScreen(
     conversations: List<Conversation>,
     loadError: String?,
     availableUpdate: AppUpdate?,
-    isCheckingUpdate: Boolean,
     isDownloadingUpdate: Boolean,
-    updateMessage: String?,
     isRefreshing: Boolean,
-    currentVersion: String,
+    showSearch: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onCheckUpdates: () -> Unit,
     onInstallUpdate: (AppUpdate) -> Unit,
     onRequestDefault: () -> Unit,
     onRequestContactsPermission: () -> Unit,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var searchQuery by rememberSaveable { mutableStateOf("") }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(showSearch) {
+        if (showSearch) searchFocusRequester.requestFocus()
+    }
     val filteredConversations = remember(conversations, searchQuery) {
         val query = searchQuery.trim()
         conversations.filter { conversation ->
@@ -623,17 +680,30 @@ private fun InboxScreen(
                         }
                     }
                 }
-            } else {
-                item(key = "update-status") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(updateMessage ?: "بررسی به‌روزرسانی", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate) {
-                            Text(if (isCheckingUpdate) "در حال بررسی…" else "بررسی نسخه")
-                        }
-                    }
+            }
+
+            if (showSearch) {
+                item(key = "conversation-search") {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = { Text("جست‌وجوی نام، شماره یا پیام") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                            onSearch = { keyboardController?.hide() },
+                        ),
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                keyboardController?.hide()
+                                onCloseSearch()
+                            }) {
+                                Icon(Icons.Filled.Close, contentDescription = "بستن جست‌وجو")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
+                        shape = RoundedCornerShape(18.dp),
+                    )
                 }
             }
 
@@ -673,36 +743,6 @@ private fun InboxScreen(
                             }
                         }
                     }
-                }
-                item(key = "search-and-settings") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("جست‌وجوی نام، شماره یا پیام") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                                onSearch = { keyboardController?.hide() },
-                            ),
-                            trailingIcon = {
-                                IconButton(onClick = { keyboardController?.hide() }) {
-                                    Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(18.dp),
-                        )
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Filled.Settings, contentDescription = "تنظیمات")
-                        }
-                    }
-                }
-                item(key = "conversations-heading") {
-                    Text("گفتگوها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 when {
                     loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
@@ -820,6 +860,7 @@ private fun ThreadScreen(
     items: List<SmsItem>,
     pickedContact: Pair<String, String?>?,
     onPickContact: () -> Unit,
+    onDeleteMessage: (Long) -> Unit,
     onSend: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -875,7 +916,7 @@ private fun ThreadScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(items, key = { it.id }) { item ->
-                    MessageBubble(item)
+                    MessageBubble(item, onDelete = { onDeleteMessage(item.id) })
                 }
             }
         }
@@ -912,7 +953,10 @@ private fun ThreadScreen(
 }
 
 @Composable
-private fun MessageBubble(item: SmsItem) {
+private fun MessageBubble(item: SmsItem, onDelete: () -> Unit) {
+    var menuExpanded by remember(item.id) { mutableStateOf(false) }
+    var confirmDelete by remember(item.id) { mutableStateOf(false) }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (item.isOutgoing) Arrangement.Start else Arrangement.End,
@@ -923,12 +967,50 @@ private fun MessageBubble(item: SmsItem) {
                     color = if (item.isOutgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(20.dp),
                 )
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
         ) {
             Text(item.body, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(4.dp))
-            Text(formatTime(item.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    formatTime(item.date),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box {
+                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "گزینه‌های پیام")
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("حذف پیامک") },
+                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                confirmDelete = true
+                            },
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("حذف پیامک؟") },
+            text = { Text("این پیامک از صندوق پیامک‌های دستگاه حذف می‌شود و این کار قابل بازگشت نیست.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("لغو") }
+            },
+        )
     }
 }
 
