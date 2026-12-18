@@ -76,6 +76,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -97,7 +98,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1319,18 +1319,14 @@ private fun InboxScreen(
                 }
                 if (!showArchived && !showTrash) {
                     item(key = "conversation-group-tabs") {
-                        val tabBackground = Color(0xFF1B1C17)
+                        val panelShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 0.dp, bottomStart = 0.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 0.dp, bottomStart = 0.dp))
-                                .background(tabBackground)
-                                .border(
-                                    1.dp,
-                                    Color(0xFF3B3C36),
-                                    RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 0.dp, bottomStart = 0.dp),
-                                )
-                                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 0.dp),
+                                .clip(panelShape)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, Color(0xFF34343B), panelShape)
+                                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
@@ -1338,27 +1334,36 @@ private fun InboxScreen(
                                     .weight(1f)
                                     .horizontalScroll(rememberScrollState()),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 ConversationGroupTab(
                                     label = "همه",
                                     selected = selectedConversationGroup == null,
-                                    background = tabBackground,
                                     onClick = { onSelectConversationGroup(null) },
                                 )
                                 conversationGroups.forEach { groupName ->
                                     ConversationGroupTab(
                                         label = groupName,
                                         selected = selectedConversationGroup == groupName,
-                                        background = tabBackground,
                                         onClick = { onSelectConversationGroup(groupName) },
                                     )
                                 }
                             }
-                            TextButton(
+                            IconButton(
                                 onClick = onCreateConversationGroup,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            ) { Text("+", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                modifier = Modifier
+                                    .padding(start = 6.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, Color(0xFF3F3F46), CircleShape),
+                            ) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = "ایجاد گروه",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 }
@@ -1384,7 +1389,7 @@ private fun InboxScreen(
                             modifier = if (!showArchived && !showTrash) {
                                 Modifier.drawWithContent {
                                     drawContent()
-                                    val outline = Color(0xFF3B3C36)
+                                    val outline = Color(0xFF34343B)
                                     val strokeWidth = 1.dp.toPx()
                                     val left = strokeWidth / 2f
                                     val right = size.width - strokeWidth / 2f
@@ -1462,60 +1467,25 @@ private fun InboxScreen(
 private fun ConversationGroupTab(
     label: String,
     selected: Boolean,
-    background: Color,
     onClick: () -> Unit,
 ) {
-    val outline = Color(0xFF4A4B44)
+    val tabShape = RoundedCornerShape(13.dp)
     Box(
         modifier = Modifier
-            .then(
-                if (selected) {
-                    Modifier.drawBehind {
-                        val strokeWidth = 1.dp.toPx()
-                        val radius = 14.dp.toPx()
-                        drawRect(
-                            color = background,
-                            topLeft = Offset(0f, size.height - strokeWidth * 2f),
-                            size = Size(size.width, strokeWidth * 2f),
-                        )
-                        val style = Stroke(width = strokeWidth)
-                        drawArc(
-                            color = outline,
-                            startAngle = 180f,
-                            sweepAngle = 90f,
-                            useCenter = false,
-                            topLeft = Offset.Zero,
-                            size = Size(radius * 2, radius * 2),
-                            style = style,
-                        )
-                        drawArc(
-                            color = outline,
-                            startAngle = 270f,
-                            sweepAngle = 90f,
-                            useCenter = false,
-                            topLeft = Offset(size.width - radius * 2, 0f),
-                            size = Size(radius * 2, radius * 2),
-                            style = style,
-                        )
-                        drawLine(outline, Offset(0f, radius), Offset(0f, size.height), strokeWidth)
-                        drawLine(outline, Offset(size.width, radius), Offset(size.width, size.height), strokeWidth)
-                        drawLine(outline, Offset(radius, 0f), Offset(size.width - radius, 0f), strokeWidth)
-                    }
-                } else {
-                    Modifier
-                },
-            )
+            .clip(tabShape)
+            .background(if (selected) Color(0xFF322F70) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (selected) Color(0xFFF5F5F1) else Color(0xFFA3A39D),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            fontSize = 16.sp,
+            color = if (selected) Color(0xFFE8E6FF) else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = 15.sp,
         )
     }
 }
