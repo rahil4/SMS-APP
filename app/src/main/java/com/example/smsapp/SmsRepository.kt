@@ -110,13 +110,15 @@ internal object SmsRepository {
         return items.asReversed()
     }
 
-    fun deleteMessage(context: Context, messageId: Long): Boolean {
-        require(messageId > 0) { "شناسهٔ پیام معتبر نیست." }
+    fun deleteMessages(context: Context, messageIds: Set<Long>): Int {
+        val validIds = messageIds.filter { it > 0 }
+        if (validIds.isEmpty()) return 0
+        val placeholders = validIds.joinToString(",") { "?" }
         return context.contentResolver.delete(
             Telephony.Sms.CONTENT_URI,
-            "${BaseColumns._ID} = ?",
-            arrayOf(messageId.toString()),
-        ) > 0
+            "${BaseColumns._ID} IN ($placeholders)",
+            validIds.map { it.toString() }.toTypedArray(),
+        )
     }
 
     @SuppressLint("MissingPermission")

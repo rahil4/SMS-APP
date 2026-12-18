@@ -3,6 +3,8 @@ package com.example.smsapp
 import android.Manifest
 import android.app.Activity
 import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -13,9 +15,13 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +47,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -58,8 +62,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -350,6 +354,8 @@ private fun SmsApp(
             var composingNew by rememberSaveable { mutableStateOf(false) }
             var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
             var thread by remember { mutableStateOf(emptyList<SmsItem>()) }
+            var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+            var showDeleteSelectionDialog by remember { mutableStateOf(false) }
             var threadContactName by remember(selectedAddress) { mutableStateOf<String?>(pickedContact?.second) }
             var loadError by remember { mutableStateOf<String?>(null) }
             var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
@@ -377,6 +383,56 @@ private fun SmsApp(
                 onRefresh()
             }
 
+            fun toggleMessageSelection(messageId: Long) {
+                selectedMessageIds = if (messageId in selectedMessageIds) {
+                    selectedMessageIds - messageId
+                } else {
+                    selectedMessageIds + messageId
+                }
+            }
+
+            fun copySelectedMessages() {
+                val text = thread
+                    .filter { it.id in selectedMessageIds }
+                    .joinToString("\n") { it.body }
+                if (text.isBlank()) return
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                if (clipboard == null) {
+                    Toast.makeText(context, "دسترسی به کلیپ‌بورد ممکن نشد.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                clipboard.setPrimaryClip(ClipData.newPlainText("پیامک‌ها", text))
+                Toast.makeText(context, "${selectedMessageIds.size} پیام کپی شد.", Toast.LENGTH_SHORT).show()
+                selectedMessageIds = emptySet()
+            }
+
+            fun deleteSelectedMessages() {
+                val ids = selectedMessageIds.toSet()
+                if (ids.isEmpty()) return
+                scope.launch {
+                    try {
+                        val deletedCount = withContext(Dispatchers.IO) {
+                            SmsRepository.deleteMessages(context, ids)
+                        }
+                        if (deletedCount > 0) {
+                            selectedMessageIds = emptySet()
+                            Toast.makeText(context, "$deletedCount پیام حذف شد.", Toast.LENGTH_SHORT).show()
+                            requestRefresh()
+                        } else {
+                            Toast.makeText(context, "پیام‌های انتخاب‌شده حذف نشدند.", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "برای حذف پیامک، برنامه باید پیامک پیش‌فرض باشد.", Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "حذف پیامک‌ها ناموفق بود.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            BackHandler(enabled = selectedMessageIds.isNotEmpty() && !showDeleteSelectionDialog) {
+                selectedMessageIds = emptySet()
+            }
+
             suspend fun checkForUpdates() {
                 isCheckingUpdate = true
                 updateMessage = null
@@ -389,26 +445,6 @@ private fun SmsApp(
                     updateMessage = "بررسی نسخهٔ جدید ممکن نشد؛ اتصال اینترنت را بررسی کنید."
                 } finally {
                     isCheckingUpdate = false
-                }
-            }
-
-            fun deleteSms(messageId: Long) {
-                scope.launch {
-                    try {
-                        val deleted = withContext(Dispatchers.IO) {
-                            SmsRepository.deleteMessage(context, messageId)
-                        }
-                        if (deleted) {
-                            Toast.makeText(context, "پیامک حذف شد.", Toast.LENGTH_SHORT).show()
-                            requestRefresh()
-                        } else {
-                            Toast.makeText(context, "پیامک پیدا نشد یا حذف نشد.", Toast.LENGTH_SHORT).show()
-                        }
-                    } catch (_: SecurityException) {
-                        Toast.makeText(context, "برای حذف پیامک، برنامه باید پیامک پیش‌فرض باشد.", Toast.LENGTH_LONG).show()
-                    } catch (_: Exception) {
-                        Toast.makeText(context, "حذف پیامک ناموفق بود.", Toast.LENGTH_SHORT).show()
-                    }
                 }
             }
 
@@ -481,6 +517,7 @@ private fun SmsApp(
                     TopAppBar(
                         title = {
                             when {
+                                selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
                                 selectedAddress != null || composingNew -> Column {
                                     Text(
@@ -511,11 +548,16 @@ private fun SmsApp(
                             }
                         },
                         navigationIcon = {
-                            if (showSettings || selectedAddress != null || composingNew) {
+                            if (selectedMessageIds.isNotEmpty()) {
+                                IconButton(onClick = { selectedMessageIds = emptySet() }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
+                                }
+                            } else if (showSettings || selectedAddress != null || composingNew) {
                                 TextButton(onClick = {
                                     if (showSettings) {
                                         showSettings = false
                                     } else {
+                                        selectedMessageIds = emptySet()
                                         selectedAddress = null
                                         composingNew = false
                                         onClearPickedContact()
@@ -525,7 +567,14 @@ private fun SmsApp(
                             }
                         },
                         actions = {
-                            if (!showSettings && selectedAddress == null && !composingNew) {
+                            if (selectedMessageIds.isNotEmpty()) {
+                                IconButton(onClick = ::copySelectedMessages) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = "کپی پیام‌های انتخاب‌شده")
+                                }
+                                IconButton(onClick = { showDeleteSelectionDialog = true }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "حذف پیام‌های انتخاب‌شده")
+                                }
+                            } else if (!showSettings && selectedAddress == null && !composingNew) {
                                 IconButton(onClick = ::toggleSearch) {
                                     Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
                                 }
@@ -571,8 +620,14 @@ private fun SmsApp(
                             address = selectedAddress,
                             items = thread,
                             pickedContact = pickedContact,
+                            selectedMessageIds = selectedMessageIds,
                             onPickContact = onPickContact,
-                            onDeleteMessage = ::deleteSms,
+                            onToggleMessageSelection = ::toggleMessageSelection,
+                            onLongPressMessage = { messageId ->
+                                if (messageId !in selectedMessageIds) {
+                                    selectedMessageIds = selectedMessageIds + messageId
+                                }
+                            },
                             onSend = { address, body ->
                                 onSendMessage(address, body)
                                 if (selectedAddress == null) {
@@ -605,6 +660,7 @@ private fun SmsApp(
                             onRequestDefault = onRequestDefault,
                             onRequestContactsPermission = onRequestContactsPermission,
                             onOpen = { address ->
+                                selectedMessageIds = emptySet()
                                 closeSearch()
                                 selectedAddress = address
                             },
@@ -612,6 +668,22 @@ private fun SmsApp(
                         )
                     }
                 }
+            }
+            if (showDeleteSelectionDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteSelectionDialog = false },
+                    title = { Text("حذف پیام‌های انتخاب‌شده؟") },
+                    text = { Text("${selectedMessageIds.size} پیامک برای همیشه از صندوق دستگاه حذف می‌شود.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showDeleteSelectionDialog = false
+                            deleteSelectedMessages()
+                        }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteSelectionDialog = false }) { Text("لغو") }
+                    },
+                )
             }
         }
     }
@@ -859,8 +931,10 @@ private fun ThreadScreen(
     address: String?,
     items: List<SmsItem>,
     pickedContact: Pair<String, String?>?,
+    selectedMessageIds: Set<Long>,
     onPickContact: () -> Unit,
-    onDeleteMessage: (Long) -> Unit,
+    onToggleMessageSelection: (Long) -> Unit,
+    onLongPressMessage: (Long) -> Unit,
     onSend: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -898,6 +972,14 @@ private fun ThreadScreen(
                 TextButton(onClick = onPickContact) { Text("مخاطبین") }
             }
         }
+        if (selectedMessageIds.isNotEmpty()) {
+            Text(
+                "برای انتخاب چند پیام، پیام‌های دیگر را لمس کنید؛ برای کپی یا حذف از نوار بالا استفاده کنید.",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         if (items.isEmpty() && address != null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -916,7 +998,14 @@ private fun ThreadScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(items, key = { it.id }) { item ->
-                    MessageBubble(item, onDelete = { onDeleteMessage(item.id) })
+                    MessageBubble(
+                        item = item,
+                        isSelected = item.id in selectedMessageIds,
+                        onClick = {
+                            if (selectedMessageIds.isNotEmpty()) onToggleMessageSelection(item.id)
+                        },
+                        onLongPress = { onLongPressMessage(item.id) },
+                    )
                 }
             }
         }
@@ -952,11 +1041,15 @@ private fun ThreadScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(item: SmsItem, onDelete: () -> Unit) {
-    var menuExpanded by remember(item.id) { mutableStateOf(false) }
-    var confirmDelete by remember(item.id) { mutableStateOf(false) }
-
+private fun MessageBubble(
+    item: SmsItem,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val bubbleShape = RoundedCornerShape(20.dp)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (item.isOutgoing) Arrangement.Start else Arrangement.End,
@@ -964,53 +1057,21 @@ private fun MessageBubble(item: SmsItem, onDelete: () -> Unit) {
         Column(
             modifier = Modifier
                 .background(
-                    color = if (item.isOutgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = if (isSelected || item.isOutgoing) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surface,
+                    shape = bubbleShape,
                 )
-                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+                .then(
+                    if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, bubbleShape)
+                    else Modifier,
+                )
+                .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Text(item.body, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    formatTime(item.date),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box {
-                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "گزینه‌های پیام")
-                    }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text("حذف پیامک") },
-                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                confirmDelete = true
-                            },
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(4.dp))
+            Text(formatTime(item.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("حذف پیامک؟") },
-            text = { Text("این پیامک از صندوق پیامک‌های دستگاه حذف می‌شود و این کار قابل بازگشت نیست.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDelete()
-                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("لغو") }
-            },
-        )
     }
 }
 
