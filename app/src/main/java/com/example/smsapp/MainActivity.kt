@@ -67,6 +67,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -78,7 +80,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -424,6 +432,7 @@ private fun SmsApp(
             var conversationGroups by remember { mutableStateOf(ConversationGroupsRepository.loadGroups(context)) }
             var conversationGroupAssignments by remember { mutableStateOf(ConversationGroupsRepository.loadAssignments(context)) }
             var selectedConversationGroup by rememberSaveable { mutableStateOf<String?>(null) }
+            var selectedInboxCategory by rememberSaveable { mutableStateOf("all") }
             var showCreateGroupDialog by remember { mutableStateOf(false) }
             var showAssignGroupDialog by remember { mutableStateOf(false) }
             var newConversationGroupName by remember { mutableStateOf("") }
@@ -759,6 +768,7 @@ private fun SmsApp(
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
+                                selectedAddress == null && !composingNew -> Text("پیام‌ها", fontWeight = FontWeight.Bold)
                                 selectedAddress != null || composingNew -> Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -875,7 +885,7 @@ private fun SmsApp(
                                     selectedConversationGroup = null
                                     requestRefresh()
                                 }) {
-                                    ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                    ArchiveGlyph(tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                                 }
                                 IconButton(onClick = {
                                     closeSearch()
@@ -884,7 +894,7 @@ private fun SmsApp(
                                     selectedConversationGroup = null
                                     requestRefresh()
                                 }) {
-                                    TrashGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                    TrashGlyph(tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                                 }
                                 IconButton(onClick = {
                                     closeSearch()
@@ -900,9 +910,71 @@ private fun SmsApp(
                             containerColor = MaterialTheme.colorScheme.background,
                             titleContentColor = MaterialTheme.colorScheme.onBackground,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            actionIconContentColor = MaterialTheme.colorScheme.primary,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                     )
+                },
+                bottomBar = {
+                    if (selectedAddress == null && !composingNew && !isSelectingConversations) {
+                        NavigationBar(
+                            containerColor = Color(0xFF151519),
+                            tonalElevation = 0.dp,
+                        ) {
+                            NavigationBarItem(
+                                selected = !showSettings && !showArchived && !showTrash && selectedInboxCategory == "all",
+                                onClick = {
+                                    showSettings = false
+                                    showArchived = false
+                                    showTrash = false
+                                    selectedInboxCategory = "all"
+                                    selectedConversationGroup = null
+                                    closeSearch()
+                                    requestRefresh()
+                                },
+                                icon = { Icon(Icons.Filled.ChatBubble, contentDescription = null) },
+                                label = { Text("پیام‌ها") },
+                            )
+                            NavigationBarItem(
+                                selected = !showSettings && !showArchived && !showTrash && selectedInboxCategory == "contacts",
+                                onClick = {
+                                    showSettings = false
+                                    showArchived = false
+                                    showTrash = false
+                                    selectedInboxCategory = "contacts"
+                                    selectedConversationGroup = null
+                                    closeSearch()
+                                    requestRefresh()
+                                },
+                                icon = { Icon(Icons.Filled.People, contentDescription = null) },
+                                label = { Text("مخاطبین") },
+                            )
+                            NavigationBarItem(
+                                selected = !showSettings && showArchived,
+                                onClick = {
+                                    showSettings = false
+                                    showArchived = !showArchived
+                                    showTrash = false
+                                    selectedInboxCategory = "all"
+                                    selectedConversationGroup = null
+                                    closeSearch()
+                                    requestRefresh()
+                                },
+                                icon = { Icon(Icons.Filled.History, contentDescription = null) },
+                                label = { Text("تاریخچه") },
+                            )
+                            NavigationBarItem(
+                                selected = showSettings,
+                                onClick = {
+                                    closeSearch()
+                                    showArchived = false
+                                    showTrash = false
+                                    showSettings = !showSettings
+                                },
+                                icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
+                                label = { Text("بیشتر") },
+                            )
+                        }
+                    }
                 },
                 floatingActionButton = {
                     if (selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash && !isSelectingConversations) {
@@ -912,6 +984,8 @@ private fun SmsApp(
                                 onClearPickedContact()
                                 composingNew = true
                             },
+                            modifier = Modifier.size(64.dp),
+                            shape = CircleShape,
                             containerColor = Color(0xFF5B52EB),
                             contentColor = Color.White,
                         ) {
@@ -976,6 +1050,8 @@ private fun SmsApp(
                             conversationGroupAssignments = conversationGroupAssignments,
                             selectedConversationGroup = selectedConversationGroup,
                             onSelectConversationGroup = { selectedConversationGroup = it },
+                            selectedInboxCategory = selectedInboxCategory,
+                            onSelectInboxCategory = { selectedInboxCategory = it },
                             onCreateConversationGroup = {
                                 assignNewGroupAfterCreation = false
                                 newConversationGroupName = ""
@@ -1196,6 +1272,8 @@ private fun InboxScreen(
     conversationGroupAssignments: Map<String, String>,
     selectedConversationGroup: String?,
     onSelectConversationGroup: (String?) -> Unit,
+    selectedInboxCategory: String,
+    onSelectInboxCategory: (String) -> Unit,
     onCreateConversationGroup: () -> Unit,
     onRenameConversationGroup: (String, String) -> Boolean,
     onDeleteConversationGroup: (String) -> Boolean,
@@ -1227,13 +1305,31 @@ private fun InboxScreen(
     LaunchedEffect(showSearch) {
         if (showSearch) searchFocusRequester.requestFocus()
     }
-    val filteredConversations = remember(conversations, searchQuery, conversationGroupAssignments, selectedConversationGroup) {
+    val filteredConversations = remember(
+        conversations,
+        searchQuery,
+        conversationGroupAssignments,
+        selectedConversationGroup,
+        selectedInboxCategory,
+        showArchived,
+        showTrash,
+    ) {
         val query = searchQuery.trim()
         conversations.filter { conversation ->
-            (selectedConversationGroup == null || conversationGroupAssignments[conversation.address] == selectedConversationGroup) &&
-                (conversation.address.contains(query, ignoreCase = true) ||
+            val matchesCategory = showArchived || showTrash || when (selectedInboxCategory) {
+                "contacts" -> !conversation.displayName.isNullOrBlank()
+                "groups" -> if (selectedConversationGroup == null) {
+                    conversationGroupAssignments.containsKey(conversation.address)
+                } else {
+                    conversationGroupAssignments[conversation.address] == selectedConversationGroup
+                }
+                else -> true
+            }
+            matchesCategory && (
+                conversation.address.contains(query, ignoreCase = true) ||
                     conversation.displayName.orEmpty().contains(query, ignoreCase = true) ||
-                    conversation.lastMessage.contains(query, ignoreCase = true))
+                    conversation.lastMessage.contains(query, ignoreCase = true)
+                )
         }
     }
 
@@ -1287,12 +1383,14 @@ private fun InboxScreen(
                 }
             }
 
-            if (showSearch) {
-                item(key = "conversation-search") {
+            item(key = "conversation-search") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = { Text("جست‌وجوی نام، شماره یا پیام") },
+                        placeholder = { Text("جست‌وجو در پیام‌ها…") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(
@@ -1307,9 +1405,15 @@ private fun InboxScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester).padding(bottom = 10.dp),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xFF202027),
+                            unfocusedContainerColor = Color(0xFF202027),
+                            focusedBorderColor = Color(0xFF34343B),
+                            unfocusedBorderColor = Color(0xFF34343B),
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                        ),
                     )
-                }
             }
 
             if (!isDefaultSmsApp) {
@@ -1350,6 +1454,14 @@ private fun InboxScreen(
                     }
                 }
                 if (!showArchived && !showTrash) {
+                    item(key = "inbox-category-tabs") {
+                        InboxCategoryTabs(
+                            selectedCategory = selectedInboxCategory,
+                            onSelectCategory = onSelectInboxCategory,
+                        )
+                    }
+                }
+                if (!showArchived && !showTrash && selectedInboxCategory == "groups") {
                     item(key = "conversation-group-tabs") {
                         val panelShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 0.dp, bottomStart = 0.dp)
                         Row(
@@ -1449,6 +1561,8 @@ private fun InboxScreen(
                             when {
                                 showTrash -> "سطل بازیافت خالی است."
                                 showArchived -> "گفتگوی بایگانی‌شده‌ای ندارید."
+                                selectedInboxCategory == "contacts" -> "گفتگویی از مخاطبان ذخیره‌شده پیدا نشد."
+                                selectedInboxCategory == "groups" -> "در این گروه گفتگویی وجود ندارد."
                                 else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
                             },
                         )
@@ -1458,7 +1572,7 @@ private fun InboxScreen(
                         key = { _, conversation -> "conversation-${conversation.address}" },
                     ) { index, conversation ->
                         Column(
-                            modifier = if (!showArchived && !showTrash) {
+                            modifier = if (!showArchived && !showTrash && selectedInboxCategory == "groups") {
                                 Modifier.drawWithContent {
                                     drawContent()
                                     val outline = Color(0xFF34343B)
@@ -1503,7 +1617,7 @@ private fun InboxScreen(
                         ) {
                             ConversationCard(
                                 conversation = conversation,
-                                isFirst = index == 0 && (showArchived || showTrash),
+                                isFirst = index == 0 && (showArchived || showTrash || selectedInboxCategory != "groups"),
                                 isLast = index == filteredConversations.lastIndex,
                                 isArchived = showArchived,
                                 isTrash = showTrash,
@@ -1570,6 +1684,79 @@ private fun InboxScreen(
             dismissButton = {
                 TextButton(onClick = { deletingGroupName = null }) { Text("لغو") }
             },
+        )
+    }
+}
+
+@Composable
+private fun InboxCategoryTabs(
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        InboxCategoryTabItem(
+            label = "همه",
+            icon = Icons.Filled.Home,
+            selected = selectedCategory == "all",
+            onClick = { onSelectCategory("all") },
+            modifier = Modifier.weight(1f),
+        )
+        InboxCategoryTabItem(
+            label = "مخاطبین",
+            icon = Icons.Filled.People,
+            selected = selectedCategory == "contacts",
+            onClick = { onSelectCategory("contacts") },
+            modifier = Modifier.weight(1f),
+        )
+        InboxCategoryTabItem(
+            label = "گروه‌ها",
+            icon = Icons.Filled.Groups,
+            selected = selectedCategory == "groups",
+            onClick = { onSelectCategory("groups") },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    HorizontalDivider(color = Color(0xFF303038))
+}
+
+@Composable
+private fun InboxCategoryTabItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.clickable(onClick = onClick)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 15.sp,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
         )
     }
 }
@@ -1688,6 +1875,15 @@ private fun ConversationCard(
         bottomEnd = if (isLast) 20.dp else 0.dp,
         bottomStart = if (isLast) 20.dp else 0.dp,
     )
+    val avatarBrush = remember(conversation.address) {
+        val palette = when ((conversation.address.hashCode() and Int.MAX_VALUE) % 4) {
+            0 -> listOf(Color(0xFF6849E8), Color(0xFF8B5CF6))
+            1 -> listOf(Color(0xFF1479DB), Color(0xFF2797F5))
+            2 -> listOf(Color(0xFF079A70), Color(0xFF13B981))
+            else -> listOf(Color(0xFF5B52EB), Color(0xFF7C69F5))
+        }
+        Brush.linearGradient(palette)
+    }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val swipeOffset = remember(conversation.address) { Animatable(0f) }
@@ -1776,10 +1972,7 @@ private fun ConversationCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = Modifier.size(48.dp).background(
-                        Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
-                        CircleShape,
-                    ),
+                    modifier = Modifier.size(56.dp).background(avatarBrush, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
