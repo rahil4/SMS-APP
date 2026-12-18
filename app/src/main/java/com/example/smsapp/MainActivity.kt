@@ -135,7 +135,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateDefaultRole() {
-        isDefaultSmsApp = Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        val providerDefault = Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        val roleHeld = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        } else {
+            false
+        }
+        isDefaultSmsApp = providerDefault || roleHeld
     }
 
     private fun requestDefaultSmsApp() {
@@ -174,6 +180,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendMessage(address: String, body: String) {
+        // Role can change while this Activity is alive; always query Android again before sending.
+        updateDefaultRole()
         if (!isDefaultSmsApp) {
             toast("برای ارسال پیامک، ابتدا این برنامه را برنامهٔ پیامک پیش‌فرض کنید.")
             return
