@@ -60,7 +60,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,6 +97,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1219,27 +1219,41 @@ private fun InboxScreen(
         ) {
             if (!showArchived && !showTrash) {
                 item(key = "conversation-group-tabs") {
+                    val tabBackground = Color(0xFF1B1C17)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 10.dp),
+                            .padding(bottom = 10.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(tabBackground)
+                            .border(1.dp, Color(0xFF3B3C36), RoundedCornerShape(22.dp))
+                            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        FilterChip(
-                            selected = selectedConversationGroup == null,
-                            onClick = { onSelectConversationGroup(null) },
-                            label = { Text("همه") },
-                        )
-                        conversationGroups.forEach { groupName ->
-                            FilterChip(
-                                selected = selectedConversationGroup == groupName,
-                                onClick = { onSelectConversationGroup(groupName) },
-                                label = { Text(groupName) },
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ConversationGroupTab(
+                                label = "همه",
+                                selected = selectedConversationGroup == null,
+                                onClick = { onSelectConversationGroup(null) },
                             )
+                            conversationGroups.forEach { groupName ->
+                                ConversationGroupTab(
+                                    label = groupName,
+                                    selected = selectedConversationGroup == groupName,
+                                    onClick = { onSelectConversationGroup(groupName) },
+                                )
+                            }
                         }
-                        TextButton(onClick = onCreateConversationGroup) { Text("+", fontSize = 22.sp) }
+                        TextButton(
+                            onClick = onCreateConversationGroup,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) { Text("+", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
@@ -1393,6 +1407,62 @@ private fun InboxScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ConversationGroupTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val outline = Color(0xFF4A4B44)
+    Box(
+        modifier = Modifier
+            .then(
+                if (selected) {
+                    Modifier.drawBehind {
+                        val strokeWidth = 1.dp.toPx()
+                        val radius = 14.dp.toPx()
+                        val style = Stroke(width = strokeWidth)
+                        drawArc(
+                            color = outline,
+                            startAngle = 180f,
+                            sweepAngle = 90f,
+                            useCenter = false,
+                            topLeft = Offset.Zero,
+                            size = Size(radius * 2, radius * 2),
+                            style = style,
+                        )
+                        drawArc(
+                            color = outline,
+                            startAngle = 270f,
+                            sweepAngle = 90f,
+                            useCenter = false,
+                            topLeft = Offset(size.width - radius * 2, 0f),
+                            size = Size(radius * 2, radius * 2),
+                            style = style,
+                        )
+                        drawLine(outline, Offset(0f, radius), Offset(0f, size.height), strokeWidth)
+                        drawLine( outline, Offset(size.width, radius), Offset(size.width, size.height), strokeWidth)
+                        drawLine(outline, Offset(radius, 0f), Offset(size.width - radius, 0f), strokeWidth)
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (selected) Color(0xFFF5F5F1) else Color(0xFFA3A39D),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 16.sp,
+        )
     }
 }
 
