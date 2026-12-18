@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +42,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -49,6 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,8 +70,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -336,7 +347,14 @@ private fun SmsApp(
             var isCheckingUpdate by remember { mutableStateOf(false) }
             var isDownloadingUpdate by remember { mutableStateOf(false) }
             var updateMessage by remember { mutableStateOf<String?>(null) }
+            var isRefreshing by remember { mutableStateOf(false) }
+            var showSettings by rememberSaveable { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
+
+            fun requestRefresh() {
+                isRefreshing = true
+                onRefresh()
+            }
 
             suspend fun checkForUpdates() {
                 isCheckingUpdate = true
@@ -394,6 +412,7 @@ private fun SmsApp(
                 if (!isDefaultSmsApp) {
                     conversations = emptyList()
                     thread = emptyList()
+                    isRefreshing = false
                 } else {
                     loadError = null
                     try {
@@ -409,6 +428,8 @@ private fun SmsApp(
                         loadError = "دسترسی پیامک‌ها داده نشده است. مجوزها را از تنظیمات برنامه بررسی کنید."
                     } catch (_: Exception) {
                         loadError = "خواندن پیام‌ها با خطا روبه‌رو شد. دوباره تلاش کنید."
+                    } finally {
+                        isRefreshing = false
                     }
                 }
             }
@@ -421,36 +442,56 @@ private fun SmsApp(
                             Column {
                                 Text(
                                     when {
+                                        showSettings -> "تنظیمات"
                                         selectedAddress != null -> threadContactName ?: selectedAddress!!
                                         composingNew -> pickedContact?.second ?: "پیام جدید"
                                         else -> "پیام‌ها"
                                     },
                                     fontWeight = FontWeight.Bold,
+                                    style = if (selectedAddress != null && threadContactName == null) {
+                                        MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr)
+                                    } else {
+                                        MaterialTheme.typography.titleLarge
+                                    },
                                 )
                                 if (selectedAddress != null && threadContactName != null) {
-                                    Text(selectedAddress!!, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        selectedAddress!!,
+                                        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 } else if (composingNew && pickedContact != null) {
-                                    Text(pickedContact.first, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        pickedContact.first,
+                                        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         },
                         navigationIcon = {
-                            if (selectedAddress != null || composingNew) {
+                            if (showSettings || selectedAddress != null || composingNew) {
                                 TextButton(onClick = {
-                                    selectedAddress = null
-                                    composingNew = false
-                                    onClearPickedContact()
-                                    onRefresh()
+                                    if (showSettings) {
+                                        showSettings = false
+                                    } else {
+                                        selectedAddress = null
+                                        composingNew = false
+                                        onClearPickedContact()
+                                        requestRefresh()
+                                    }
                                 }) { Text("بازگشت") }
                             }
                         },
                         actions = {
-                            TextButton(onClick = onRefresh) { Text("تازه‌سازی") }
+                            if (!showSettings && (selectedAddress != null || composingNew)) {
+                                TextButton(onClick = ::requestRefresh) { Text("تازه‌سازی") }
+                            }
                         },
                     )
                 },
                 floatingActionButton = {
-                    if (selectedAddress == null && !composingNew) {
+                    if (selectedAddress == null && !composingNew && !showSettings) {
                         FloatingActionButton(
                             onClick = {
                                 onClearPickedContact()
@@ -463,6 +504,16 @@ private fun SmsApp(
                 },
             ) { padding ->
                 when {
+                    showSettings -> {
+                        SettingsScreen(
+                            currentVersion = BuildConfig.VERSION_NAME,
+                            availableUpdate = availableUpdate,
+                            isCheckingUpdate = isCheckingUpdate,
+                            updateMessage = updateMessage,
+                            onCheckUpdates = { scope.launch { checkForUpdates() } },
+                            modifier = Modifier.fillMaxSize().padding(padding),
+                        )
+                    }
                     selectedAddress != null || composingNew -> {
                         ThreadScreen(
                             address = selectedAddress,
@@ -477,7 +528,7 @@ private fun SmsApp(
                                 }
                                 scope.launch {
                                     kotlinx.coroutines.delay(700)
-                                    onRefresh()
+                                    requestRefresh()
                                 }
                             },
                             modifier = Modifier.fillMaxSize().padding(padding),
@@ -493,6 +544,10 @@ private fun SmsApp(
                             isCheckingUpdate = isCheckingUpdate,
                             isDownloadingUpdate = isDownloadingUpdate,
                             updateMessage = updateMessage,
+                            isRefreshing = isRefreshing,
+                            currentVersion = BuildConfig.VERSION_NAME,
+                            onRefresh = ::requestRefresh,
+                            onOpenSettings = { showSettings = true },
                             onCheckUpdates = { scope.launch { checkForUpdates() } },
                             onInstallUpdate = { update -> downloadAndInstall(update) },
                             onRequestDefault = onRequestDefault,
@@ -507,6 +562,7 @@ private fun SmsApp(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InboxScreen(
     isDefaultSmsApp: Boolean,
@@ -517,6 +573,10 @@ private fun InboxScreen(
     isCheckingUpdate: Boolean,
     isDownloadingUpdate: Boolean,
     updateMessage: String?,
+    isRefreshing: Boolean,
+    currentVersion: String,
+    onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
     onCheckUpdates: () -> Unit,
     onInstallUpdate: (AppUpdate) -> Unit,
     onRequestDefault: () -> Unit,
@@ -525,91 +585,179 @@ private fun InboxScreen(
     modifier: Modifier = Modifier,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val filteredConversations = remember(conversations, searchQuery) {
+        val query = searchQuery.trim()
         conversations.filter { conversation ->
-            conversation.address.contains(searchQuery, ignoreCase = true) ||
-                conversation.displayName.orEmpty().contains(searchQuery, ignoreCase = true) ||
-                conversation.lastMessage.contains(searchQuery, ignoreCase = true)
+            conversation.address.contains(query, ignoreCase = true) ||
+                conversation.displayName.orEmpty().contains(query, ignoreCase = true) ||
+                conversation.lastMessage.contains(query, ignoreCase = true)
         }
     }
-    Column(modifier = modifier.padding(horizontal = 18.dp)) {
-        if (availableUpdate != null) {
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(20.dp),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("نسخهٔ ${availableUpdate.versionName} در دسترس است", fontWeight = FontWeight.Bold)
-                    Text("برای نصب، پس از دریافت فایل باید درخواست نصب Android را تأیید کنید.", style = MaterialTheme.typography.bodySmall)
-                    Button(
-                        onClick = { onInstallUpdate(availableUpdate) },
-                        enabled = !isDownloadingUpdate,
+
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = modifier,
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
+            if (availableUpdate != null) {
+                item(key = "available-update") {
+                    Card(
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (isDownloadingUpdate) "در حال دریافت…" else "دانلود و نصب") }
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("نسخهٔ ${availableUpdate.versionName} در دسترس است", fontWeight = FontWeight.Bold)
+                            Text("برای نصب، پس از دریافت فایل باید درخواست نصب Android را تأیید کنید.", style = MaterialTheme.typography.bodySmall)
+                            Button(
+                                onClick = { onInstallUpdate(availableUpdate) },
+                                enabled = !isDownloadingUpdate,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(if (isDownloadingUpdate) "در حال دریافت…" else "دانلود و نصب") }
+                        }
+                    }
+                }
+            } else {
+                item(key = "update-status") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(updateMessage ?: "بررسی به‌روزرسانی", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate) {
+                            Text(if (isCheckingUpdate) "در حال بررسی…" else "بررسی نسخه")
+                        }
+                    }
                 }
             }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(updateMessage ?: "بررسی به‌روزرسانی", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate) {
-                    Text(if (isCheckingUpdate) "در حال بررسی…" else "بررسی نسخه")
+
+            if (!isDefaultSmsApp) {
+                item(key = "default-sms-prompt") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        shape = RoundedCornerShape(24.dp),
+                    ) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("پیامک‌ها، ساده و یک‌جا", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                "برای مشاهده و مدیریت پیام‌ها، این برنامه باید برنامهٔ پیامک پیش‌فرض دستگاه باشد. هر زمان خواستید می‌توانید این انتخاب را در تنظیمات عوض کنید.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Button(onClick = onRequestDefault, modifier = Modifier.fillMaxWidth()) {
+                                Text("انتخاب به‌عنوان برنامهٔ پیش‌فرض")
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (!hasContactsPermission) {
+                    item(key = "contacts-permission-prompt") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("برای نمایش نام مخاطبان، دسترسی مخاطبین را فعال کنید.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = onRequestContactsPermission) { Text("اجازه") }
+                            }
+                        }
+                    }
+                }
+                item(key = "search-and-settings") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("جست‌وجوی نام، شماره یا پیام") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                onSearch = { keyboardController?.hide() },
+                            ),
+                            trailingIcon = {
+                                IconButton(onClick = { keyboardController?.hide() }) {
+                                    Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(18.dp),
+                        )
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Filled.Settings, contentDescription = "تنظیمات")
+                        }
+                    }
+                }
+                item(key = "conversations-heading") {
+                    Text("گفتگوها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                when {
+                    loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
+                    filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
+                        EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
+                    }
+                    filteredConversations.isEmpty() -> item(key = "no-conversations") {
+                        EmptyMessage("هنوز گفتگویی ندارید. برای شروع، روی «پیام جدید +» بزنید.")
+                    }
+                    else -> items(filteredConversations, key = { "conversation-${it.address}" }) { conversation ->
+                        ConversationCard(conversation = conversation, onClick = { onOpen(conversation.address) })
+                    }
                 }
             }
         }
-        if (!isDefaultSmsApp) {
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(24.dp),
-            ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("پیامک‌ها، ساده و یک‌جا", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        "برای مشاهده و مدیریت پیام‌ها، این برنامه باید برنامهٔ پیامک پیش‌فرض دستگاه باشد. هر زمان خواستید می‌توانید این انتخاب را در تنظیمات عوض کنید.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Button(onClick = onRequestDefault, modifier = Modifier.fillMaxWidth()) {
-                        Text("انتخاب به‌عنوان برنامهٔ پیش‌فرض")
-                    }
-                }
-            }
-        } else {
-            if (!hasContactsPermission) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(18.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("برای نمایش نام مخاطبان، دسترسی مخاطبین را فعال کنید.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = onRequestContactsPermission) { Text("اجازه") }
-                    }
-                }
-            }
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("جست‌وجوی نام، شماره یا پیام") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                shape = RoundedCornerShape(18.dp),
-            )
-            Text("گفتگوها", modifier = Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            when {
-                loadError != null -> EmptyMessage(loadError)
-                filteredConversations.isEmpty() && searchQuery.isNotBlank() -> EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
-                filteredConversations.isEmpty() -> EmptyMessage("هنوز گفتگویی ندارید. برای شروع، روی «پیام جدید +» بزنید.")
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(filteredConversations, key = { it.address }) { conversation ->
-                        ConversationCard(conversation = conversation, onClick = { onOpen(conversation.address) })
-                    }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    currentVersion: String,
+    availableUpdate: AppUpdate?,
+    isCheckingUpdate: Boolean,
+    updateMessage: String?,
+    onCheckUpdates: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val status = when {
+        isCheckingUpdate -> "در حال بررسی نسخه‌های جدید…"
+        availableUpdate != null -> "نسخهٔ ${availableUpdate.versionName} برای نصب موجود است."
+        !updateMessage.isNullOrBlank() -> updateMessage
+        else -> "وضعیت هنوز بررسی نشده است."
+    }
+
+    Column(
+        modifier = modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("نسخهٔ برنامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    currentVersion,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                    textAlign = TextAlign.End,
+                )
+                Text("وضعیت به‌روزرسانی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(status, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate) {
+                    Text(if (isCheckingUpdate) "در حال بررسی…" else "بررسی دوباره")
                 }
             }
         }
@@ -635,9 +783,27 @@ private fun ConversationCard(conversation: Conversation, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(conversation.displayName ?: conversation.address, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val conversationTitle = conversation.displayName ?: conversation.address
+                Text(
+                    conversationTitle,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = if (conversation.displayName == null) {
+                        MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+                    } else {
+                        MaterialTheme.typography.bodyLarge
+                    },
+                    textAlign = if (conversation.displayName == null) TextAlign.End else TextAlign.Start,
+                )
                 if (conversation.displayName != null) {
-                    Text(conversation.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        conversation.address,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(conversation.lastMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -679,6 +845,10 @@ private fun ThreadScreen(
                     onValueChange = { recipient = it },
                     label = { Text("شمارهٔ گیرنده") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
+                        textDirection = TextDirection.Ltr,
+                        textAlign = TextAlign.End,
+                    ),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp),
@@ -689,7 +859,14 @@ private fun ThreadScreen(
         }
         if (items.isEmpty() && address != null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("شروع گفتگو با ${address}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("شروع گفتگو با", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        address,
+                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         } else {
             LazyColumn(
