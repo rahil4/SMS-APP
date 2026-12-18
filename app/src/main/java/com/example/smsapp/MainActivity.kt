@@ -82,7 +82,11 @@ class MainActivity : ComponentActivity() {
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         updateDefaultRole()
-        if (isDefaultSmsApp) requestSmsPermissions()
+        if (isDefaultSmsApp) {
+            requestSmsPermissions()
+        } else {
+            toast("برنامه به‌عنوان پیامک پیش‌فرض انتخاب نشد. اگر در فهرست نیست، اندروید آن را واجد شرایط تشخیص نداده است.")
+        }
         refreshToken++
     }
 

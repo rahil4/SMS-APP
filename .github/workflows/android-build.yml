@@ -5,6 +5,12 @@ on:
     branches:
       - arena/cd6fd40c-sms-app
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: Release tag to publish after signing secrets are configured
+        required: true
+        default: v0.1.1
+        type: string
 
 permissions:
   contents: write
@@ -13,6 +19,12 @@ jobs:
   build:
     name: Compile Android APKs
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/sms-app-release.p12
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - name: Check out source
         uses: actions/checkout@v5
@@ -38,6 +50,18 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
 
+      - name: Configure release signing key
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        run: |
+          for name in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing repository secret: $name" >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          chmod 600 "$ANDROID_KEYSTORE_PATH"
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -54,13 +78,24 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish v0.1.0 prerelease
-        if: github.event_name == 'workflow_dispatch'
+      - name: Explain unsigned release build
+        if: github.event_name == 'workflow_dispatch' && env.ANDROID_KEYSTORE_BASE64 == ''
+        run: |
+          echo 'برای انتشار APK قابل ارتقا، کلید امضا را یک‌بار بسازید و چهار secret امضای مستندشده در README را به مخزن اضافه کنید. این اجرا فقط APK آزمایشی می‌سازد.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish signed prerelease
+        if: github.event_name == 'workflow_dispatch' && env.ANDROID_KEYSTORE_BASE64 != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
-          if gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.1.0 app/build/outputs/apk/debug/app-debug.apk --repo "$GITHUB_REPOSITORY" --clobber
+          APK=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$APK" ]; then
+            echo "Signed release APK not found at $APK" >&2
+            exit 1
+          fi
+          if gh release view "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_VERSION" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create v0.1.0 app/build/outputs/apk/debug/app-debug.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "پیامک 0.1.0 — نسخهٔ اولیه" --notes "نسخهٔ آزمایشی اولیهٔ برنامهٔ پیامک فارسی. فایل APK از نوع debug و برای آزمایش دستی است؛ برای انتشار عمومی یا Google Play باید نسخهٔ release با کلید امضای متعلق به مالک برنامه ساخته شود. برنامه برای دریافت و مدیریت کامل پیامک باید به‌عنوان برنامهٔ پیامک پیش‌فرض انتخاب شود." --prerelease
+            gh release create "$RELEASE_VERSION" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "پیامک $RELEASE_VERSION" --notes "APK با کلید امضای پایدار این برنامه ساخته شده است. برای نصب به‌روزرسانی، نسخهٔ قبلی را حذف نکنید؛ Android امضای یکسان را بررسی می‌کند." --prerelease
           fi
