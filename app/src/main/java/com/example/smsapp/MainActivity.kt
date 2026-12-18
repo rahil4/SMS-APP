@@ -5,9 +5,11 @@ import android.app.Activity
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.provider.Telephony
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -68,9 +70,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -81,6 +85,7 @@ class MainActivity : ComponentActivity() {
     private var incomingAddress by mutableStateOf<String?>(null)
     private var pickedContact by mutableStateOf<Pair<String, String?>?>(null)
     private var pendingSms by mutableStateOf<Pair<String, String>?>(null)
+    private var pendingInstallerFile: File? = null
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         updateDefaultRole()
@@ -145,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 onPickContact = ::pickContact,
                 onClearPickedContact = { pickedContact = null },
                 onSendMessage = ::sendMessage,
+                onInstallDownloadedUpdate = ::installDownloadedUpdate,
                 onRefresh = { refreshToken++ },
             )
         }
@@ -162,6 +168,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         updateDefaultRole()
         refreshToken++
+        val pendingFile = pendingInstallerFile
+        if (pendingFile != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
+            pendingInstallerFile = null
+            launchPackageInstaller(pendingFile)
+        }
     }
 
     private fun updateDefaultRole() {
@@ -173,6 +184,38 @@ class MainActivity : ComponentActivity() {
         }
         isDefaultSmsApp = providerDefault || roleHeld
         hasContactsPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    internal fun installDownloadedUpdate(file: File) {
+        if (!file.exists()) {
+            toast("فایل به‌روزرسانی پیدا نشد؛ دوباره آن را دریافت کنید.")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallerFile = file
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                )
+                toast("اجازهٔ نصب از این برنامه را فعال کنید؛ سپس نصب ادامه پیدا می‌کند.")
+            } catch (_: Exception) {
+                toast("تنظیم اجازهٔ نصب از این برنامه باز نشد.")
+            }
+            return
+        }
+        launchPackageInstaller(file)
+    }
+
+    private fun launchPackageInstaller(file: File) {
+        try {
+            val apkUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val installIntent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(apkUri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(installIntent)
+        } catch (_: Exception) {
+            toast("بازکردن نصب‌کنندهٔ Android ممکن نشد. فایل APK را دوباره دریافت کنید.")
+        }
     }
 
     private fun requestDefaultSmsApp() {
@@ -277,6 +320,7 @@ private fun SmsApp(
     onPickContact: () -> Unit,
     onClearPickedContact: () -> Unit,
     onSendMessage: (String, String) -> Unit,
+    onInstallDownloadedUpdate: (File) -> Unit,
     onRefresh: () -> Unit,
 ) {
     MaterialTheme(colorScheme = AppColors) {
@@ -288,7 +332,50 @@ private fun SmsApp(
             var thread by remember { mutableStateOf(emptyList<SmsItem>()) }
             var threadContactName by remember(selectedAddress) { mutableStateOf<String?>(pickedContact?.second) }
             var loadError by remember { mutableStateOf<String?>(null) }
+            var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+            var isCheckingUpdate by remember { mutableStateOf(false) }
+            var isDownloadingUpdate by remember { mutableStateOf(false) }
+            var updateMessage by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
+
+            suspend fun checkForUpdates() {
+                isCheckingUpdate = true
+                updateMessage = null
+                try {
+                    availableUpdate = withContext(Dispatchers.IO) {
+                        UpdateManager.findUpdate(BuildConfig.VERSION_NAME)
+                    }
+                    updateMessage = if (availableUpdate == null) "برنامه به‌روز است." else null
+                } catch (_: Exception) {
+                    updateMessage = "بررسی نسخهٔ جدید ممکن نشد؛ اتصال اینترنت را بررسی کنید."
+                } finally {
+                    isCheckingUpdate = false
+                }
+            }
+
+            fun downloadAndInstall(update: AppUpdate) {
+                scope.launch {
+                    isDownloadingUpdate = true
+                    updateMessage = "در حال دریافت نسخهٔ ${update.versionName}…"
+                    try {
+                        val apk = withContext(Dispatchers.IO) {
+                            UpdateManager.download(context, update).also { file ->
+                                UpdateManager.validateUpdate(context, file, update)
+                            }
+                        }
+                        updateMessage = "فایل آماده است؛ تأیید نصب را در پنجرهٔ Android انجام دهید."
+                        onInstallDownloadedUpdate(apk)
+                    } catch (error: Exception) {
+                        updateMessage = error.message ?: "دریافت یا بررسی به‌روزرسانی ناموفق بود."
+                    } finally {
+                        isDownloadingUpdate = false
+                    }
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                checkForUpdates()
+            }
 
             LaunchedEffect(selectedAddress, refreshToken, hasContactsPermission, pickedContact) {
                 val address = selectedAddress
@@ -402,6 +489,12 @@ private fun SmsApp(
                             hasContactsPermission = hasContactsPermission,
                             conversations = conversations,
                             loadError = loadError,
+                            availableUpdate = availableUpdate,
+                            isCheckingUpdate = isCheckingUpdate,
+                            isDownloadingUpdate = isDownloadingUpdate,
+                            updateMessage = updateMessage,
+                            onCheckUpdates = { scope.launch { checkForUpdates() } },
+                            onInstallUpdate = { update -> downloadAndInstall(update) },
                             onRequestDefault = onRequestDefault,
                             onRequestContactsPermission = onRequestContactsPermission,
                             onOpen = { selectedAddress = it },
@@ -420,6 +513,12 @@ private fun InboxScreen(
     hasContactsPermission: Boolean,
     conversations: List<Conversation>,
     loadError: String?,
+    availableUpdate: AppUpdate?,
+    isCheckingUpdate: Boolean,
+    isDownloadingUpdate: Boolean,
+    updateMessage: String?,
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: (AppUpdate) -> Unit,
     onRequestDefault: () -> Unit,
     onRequestContactsPermission: () -> Unit,
     onOpen: (String) -> Unit,
@@ -434,6 +533,33 @@ private fun InboxScreen(
         }
     }
     Column(modifier = modifier.padding(horizontal = 18.dp)) {
+        if (availableUpdate != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = RoundedCornerShape(20.dp),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("نسخهٔ ${availableUpdate.versionName} در دسترس است", fontWeight = FontWeight.Bold)
+                    Text("برای نصب، پس از دریافت فایل باید درخواست نصب Android را تأیید کنید.", style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = { onInstallUpdate(availableUpdate) },
+                        enabled = !isDownloadingUpdate,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (isDownloadingUpdate) "در حال دریافت…" else "دانلود و نصب") }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(updateMessage ?: "بررسی به‌روزرسانی", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate) {
+                    Text(if (isCheckingUpdate) "در حال بررسی…" else "بررسی نسخه")
+                }
+            }
+        }
         if (!isDefaultSmsApp) {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
