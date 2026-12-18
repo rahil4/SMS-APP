@@ -59,9 +59,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.0 app/build/outputs/apk/debug/app-debug.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "پیامک 0.1.0 — نسخهٔ اولیه" \
-            --notes "نسخهٔ آزمایشی اولیهٔ برنامهٔ پیامک فارسی. فایل APK از نوع debug و برای آزمایش دستی است؛ برای انتشار عمومی یا Google Play باید نسخهٔ release با کلید امضای متعلق به مالک برنامه ساخته شود. برنامه برای دریافت و مدیریت کامل پیامک باید به‌عنوان برنامهٔ پیامک پیش‌فرض انتخاب شود." \
-            --prerelease
+          if gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.1.0 app/build/outputs/apk/debug/app-debug.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create v0.1.0 app/build/outputs/apk/debug/app-debug.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "پیامک 0.1.0 — نسخهٔ اولیه" --notes "نسخهٔ آزمایشی اولیهٔ برنامهٔ پیامک فارسی. فایل APK از نوع debug و برای آزمایش دستی است؛ برای انتشار عمومی یا Google Play باید نسخهٔ release با کلید امضای متعلق به مالک برنامه ساخته شود. برنامه برای دریافت و مدیریت کامل پیامک باید به‌عنوان برنامهٔ پیامک پیش‌فرض انتخاب شود." --prerelease
+          fi
