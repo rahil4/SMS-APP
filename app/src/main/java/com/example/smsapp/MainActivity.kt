@@ -89,6 +89,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
@@ -1062,11 +1063,29 @@ private fun ConversationCard(
 
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape)) {
         val archiveRevealWidth = with(density) { maxWidth.toPx() * 0.30f }
-        Box(
-            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary, shape),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text("▤", modifier = Modifier.padding(start = 20.dp), fontSize = 24.sp, color = Color.White)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val glyphSize = 36.dp
+            val rowWidthPx = with(density) { maxWidth.toPx() }
+            Box(
+                modifier = Modifier
+                    .size(glyphSize)
+                    .absoluteOffset {
+                        IntOffset(
+                            (rowWidthPx / 2f + swipeOffset.value / 2f).roundToInt(),
+                            0,
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "▤",
+                    modifier = Modifier.graphicsLayer {
+                        alpha = (kotlin.math.abs(swipeOffset.value) / archiveRevealWidth).coerceIn(0f, 1f)
+                    },
+                    fontSize = 24.sp,
+                    color = Color(0xFFFFD54F),
+                )
+            }
         }
         Row(
             modifier = Modifier
