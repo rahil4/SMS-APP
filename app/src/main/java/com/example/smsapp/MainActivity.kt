@@ -1062,10 +1062,10 @@ private fun ConversationCard(
     val swipeOffset = remember(conversation.address) { Animatable(0f) }
 
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape)) {
-        val archiveRevealWidth = with(density) { maxWidth.toPx() * 0.30f }
+        val rowWidthPx = with(density) { maxWidth.toPx() }
+        val archiveRevealWidth = rowWidthPx * 0.30f
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val glyphSize = 36.dp
-            val rowWidthPx = with(density) { maxWidth.toPx() }
             Box(
                 modifier = Modifier
                     .size(glyphSize)
