@@ -51,10 +51,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -67,11 +68,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -383,9 +386,11 @@ private fun SmsApp(
             var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
             var isCheckingUpdate by remember { mutableStateOf(false) }
             var isDownloadingUpdate by remember { mutableStateOf(false) }
+            var downloadProgress by remember { mutableStateOf<Int?>(0) }
             var updateMessage by remember { mutableStateOf<String?>(null) }
             var isRefreshing by remember { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
+            var showArchived by rememberSaveable { mutableStateOf(false) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var searchQuery by rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
@@ -403,6 +408,16 @@ private fun SmsApp(
             fun requestRefresh() {
                 isRefreshing = true
                 onRefresh()
+            }
+
+            fun setArchived(address: String, archived: Boolean) {
+                SmsRepository.setConversationArchived(context, address, archived)
+                Toast.makeText(
+                    context,
+                    if (archived) "گفتگو بایگانی شد." else "گفتگو از بایگانی خارج شد.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                requestRefresh()
             }
 
             fun toggleMessageSelection(messageId: Long) {
@@ -463,12 +478,16 @@ private fun SmsApp(
                         onClearPickedContact()
                         requestRefresh()
                     }
+                    showArchived -> {
+                        showArchived = false
+                        requestRefresh()
+                    }
                 }
             }
 
             BackHandler(
                 enabled = showDeleteSelectionDialog || selectedMessageIds.isNotEmpty() || showSearch ||
-                    showSettings || selectedAddress != null || composingNew,
+                    showSettings || showArchived || selectedAddress != null || composingNew,
             ) {
                 handleAppBack()
             }
@@ -491,10 +510,19 @@ private fun SmsApp(
             fun downloadAndInstall(update: AppUpdate) {
                 scope.launch {
                     isDownloadingUpdate = true
+                    downloadProgress = 0
                     updateMessage = "در حال دریافت نسخهٔ ${update.versionName}…"
                     try {
                         val apk = withContext(Dispatchers.IO) {
-                            UpdateManager.download(context, update).also { file ->
+                            UpdateManager.download(context, update) { downloadedBytes, totalBytes ->
+                                withContext(Dispatchers.Main.immediate) {
+                                    downloadProgress = if (totalBytes > 0L) {
+                                        ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                    } else {
+                                        null
+                                    }
+                                }
+                            }.also { file ->
                                 UpdateManager.validateUpdate(context, file, update)
                             }
                         }
@@ -525,7 +553,7 @@ private fun SmsApp(
                 }
             }
 
-            LaunchedEffect(refreshToken, selectedAddress, isDefaultSmsApp) {
+            LaunchedEffect(refreshToken, selectedAddress, isDefaultSmsApp, showArchived) {
                 if (!isDefaultSmsApp) {
                     conversations = emptyList()
                     thread = emptyList()
@@ -537,7 +565,7 @@ private fun SmsApp(
                             if (selectedAddress != null) {
                                 null to SmsRepository.loadThread(context, selectedAddress!!)
                             } else {
-                                SmsRepository.loadConversations(context) to emptyList()
+                                SmsRepository.loadConversations(context, includeArchived = showArchived) to emptyList()
                             }
                         }
                         if (selectedAddress != null) thread = data.second else conversations = data.first.orEmpty()
@@ -560,6 +588,7 @@ private fun SmsApp(
                         title = {
                             when {
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
+                                showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
                                 selectedAddress != null || composingNew -> Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -609,7 +638,7 @@ private fun SmsApp(
                                 IconButton(onClick = { selectedMessageIds = emptySet() }) {
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
-                            } else if (showSettings || selectedAddress != null || composingNew) {
+                            } else if (showSettings || showArchived || selectedAddress != null || composingNew) {
                                 TextButton(onClick = ::handleAppBack) { Text("بازگشت") }
                             }
                         },
@@ -624,6 +653,15 @@ private fun SmsApp(
                             } else if (!showSettings && selectedAddress == null && !composingNew) {
                                 IconButton(onClick = ::toggleSearch) {
                                     Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
+                                }
+                                IconButton(onClick = {
+                                    closeSearch()
+                                    showArchived = !showArchived
+                                }) {
+                                    Icon(
+                                        if (showArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
+                                        contentDescription = if (showArchived) "بازگشت به گفتگوها" else "گفتگوهای بایگانی‌شده",
+                                    )
                                 }
                                 IconButton(onClick = {
                                     closeSearch()
@@ -645,17 +683,17 @@ private fun SmsApp(
                 },
                 floatingActionButton = {
                     if (selectedAddress == null && !composingNew && !showSettings) {
-                        ExtendedFloatingActionButton(
+                        FloatingActionButton(
                             onClick = {
                                 closeSearch()
                                 onClearPickedContact()
                                 composingNew = true
                             },
-                            icon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                            text = { Text("پیام جدید", fontWeight = FontWeight.SemiBold) },
                             containerColor = Color(0xFF5B52EB),
                             contentColor = Color.White,
-                        )
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = "پیام جدید")
+                        }
                     }
                 },
             ) { padding ->
@@ -665,6 +703,8 @@ private fun SmsApp(
                             currentVersion = BuildConfig.VERSION_NAME,
                             availableUpdate = availableUpdate,
                             isCheckingUpdate = isCheckingUpdate,
+                            isDownloadingUpdate = isDownloadingUpdate,
+                            downloadProgress = downloadProgress,
                             updateMessage = updateMessage,
                             onCheckUpdates = { scope.launch { checkForUpdates() } },
                             modifier = Modifier.fillMaxSize().padding(padding),
@@ -705,7 +745,9 @@ private fun SmsApp(
                             loadError = loadError,
                             availableUpdate = availableUpdate,
                             isDownloadingUpdate = isDownloadingUpdate,
+                            downloadProgress = downloadProgress,
                             isRefreshing = isRefreshing,
+                            showArchived = showArchived,
                             showSearch = showSearch,
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
@@ -714,6 +756,7 @@ private fun SmsApp(
                             onInstallUpdate = { update -> downloadAndInstall(update) },
                             onRequestDefault = onRequestDefault,
                             onRequestContactsPermission = onRequestContactsPermission,
+                            onArchiveConversation = ::setArchived,
                             onOpen = { address ->
                                 selectedMessageIds = emptySet()
                                 closeSearch()
@@ -753,7 +796,9 @@ private fun InboxScreen(
     loadError: String?,
     availableUpdate: AppUpdate?,
     isDownloadingUpdate: Boolean,
+    downloadProgress: Int?,
     isRefreshing: Boolean,
+    showArchived: Boolean,
     showSearch: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -762,6 +807,7 @@ private fun InboxScreen(
     onInstallUpdate: (AppUpdate) -> Unit,
     onRequestDefault: () -> Unit,
     onRequestContactsPermission: () -> Unit,
+    onArchiveConversation: (String, Boolean) -> Unit,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -802,6 +848,23 @@ private fun InboxScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("نسخهٔ ${availableUpdate.versionName} در دسترس است", fontWeight = FontWeight.Bold)
                             Text("برای نصب، پس از دریافت فایل باید درخواست نصب Android را تأیید کنید.", style = MaterialTheme.typography.bodySmall)
+                            if (isDownloadingUpdate) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        downloadProgress?.let { "در حال دریافت: $it٪" } ?: "در حال دریافت فایل…",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    if (downloadProgress == null) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    } else {
+                                        LinearProgressIndicator(
+                                            progress = downloadProgress.coerceIn(0, 100) / 100f,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
                             Button(
                                 onClick = { onInstallUpdate(availableUpdate) },
                                 enabled = !isDownloadingUpdate,
@@ -880,7 +943,10 @@ private fun InboxScreen(
                         EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
                     }
                     filteredConversations.isEmpty() -> item(key = "no-conversations") {
-                        EmptyMessage("هنوز گفتگویی ندارید. برای شروع، روی «پیام جدید +» بزنید.")
+                        EmptyMessage(
+                            if (showArchived) "گفتگوی بایگانی‌شده‌ای ندارید."
+                            else "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید.",
+                        )
                     }
                     else -> itemsIndexed(
                         items = filteredConversations,
@@ -891,6 +957,8 @@ private fun InboxScreen(
                                 conversation = conversation,
                                 isFirst = index == 0,
                                 isLast = index == filteredConversations.lastIndex,
+                                isArchived = showArchived,
+                                onArchive = { onArchiveConversation(conversation.address, !showArchived) },
                                 onClick = { onOpen(conversation.address) },
                             )
                             if (index < filteredConversations.lastIndex) {
@@ -912,6 +980,8 @@ private fun SettingsScreen(
     currentVersion: String,
     availableUpdate: AppUpdate?,
     isCheckingUpdate: Boolean,
+    isDownloadingUpdate: Boolean,
+    downloadProgress: Int?,
     updateMessage: String?,
     onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier,
@@ -942,6 +1012,23 @@ private fun SettingsScreen(
                 )
                 Text("وضعیت به‌روزرسانی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(status, style = MaterialTheme.typography.bodyMedium)
+                if (isDownloadingUpdate) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            downloadProgress?.let { "در حال دریافت: $it٪" } ?: "در حال دریافت فایل…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (downloadProgress == null) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(
+                                progress = downloadProgress.coerceIn(0, 100) / 100f,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
                 TextButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate) {
                     Text(if (isCheckingUpdate) "در حال بررسی…" else "بررسی دوباره")
                 }
@@ -955,6 +1042,8 @@ private fun ConversationCard(
     conversation: Conversation,
     isFirst: Boolean,
     isLast: Boolean,
+    isArchived: Boolean,
+    onArchive: () -> Unit,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(
@@ -1010,6 +1099,13 @@ private fun ConversationCard(
             }
             Spacer(Modifier.width(8.dp))
             Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onArchive, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
+                    contentDescription = if (isArchived) "خارج‌کردن گفتگو از بایگانی" else "بایگانی گفتگو",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 

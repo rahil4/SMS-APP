@@ -34,6 +34,9 @@ internal data class Conversation(
 )
 
 internal object SmsRepository {
+    private const val PREFERENCES_NAME = "sms_app_preferences"
+    private const val ARCHIVED_ADDRESSES_KEY = "archived_conversation_addresses"
+
     private val projection = arrayOf(
         BaseColumns._ID,
         Telephony.Sms.ADDRESS,
@@ -42,7 +45,8 @@ internal object SmsRepository {
         Telephony.Sms.TYPE,
     )
 
-    fun loadConversations(context: Context): List<Conversation> {
+    fun loadConversations(context: Context, includeArchived: Boolean = false): List<Conversation> {
+        val archivedAddresses = archivedAddresses(context)
         val latestByAddress = LinkedHashMap<String, Conversation>()
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
@@ -64,8 +68,26 @@ internal object SmsRepository {
                 }
             }
         }
-        return latestByAddress.values.toList()
+        return latestByAddress.values.filter { conversation ->
+            (conversation.address in archivedAddresses) == includeArchived
+        }
     }
+
+    fun setConversationArchived(context: Context, address: String, archived: Boolean) {
+        if (address.isBlank()) return
+        val addresses = archivedAddresses(context).toMutableSet()
+        if (archived) addresses.add(address) else addresses.remove(address)
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(ARCHIVED_ADDRESSES_KEY, addresses)
+            .apply()
+    }
+
+    private fun archivedAddresses(context: Context): Set<String> = context
+        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .getStringSet(ARCHIVED_ADDRESSES_KEY, emptySet())
+        ?.toSet()
+        .orEmpty()
 
     fun lookupContactName(context: Context, number: String): String? {
         if (number.isBlank() || number == "شمارهٔ ناشناس" ||

@@ -69,7 +69,11 @@ internal object UpdateManager {
     }
 
     @Throws(IOException::class)
-    fun download(context: Context, update: AppUpdate): File {
+    suspend fun download(
+        context: Context,
+        update: AppUpdate,
+        onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+    ): File {
         if (update.assetSize > MAX_APK_BYTES) throw IOException("حجم فایل به‌روزرسانی بیش از حد مجاز است.")
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val destination = File(directory, "sms-app-${update.versionName}.apk")
@@ -87,8 +91,11 @@ internal object UpdateManager {
             }
             val announcedLength = connection.contentLengthLong
             if (announcedLength > MAX_APK_BYTES) throw IOException("حجم فایل به‌روزرسانی بیش از حد مجاز است.")
+            val totalBytes = announcedLength.takeIf { it > 0L } ?: update.assetSize.takeIf { it > 0L } ?: -1L
             var written = 0L
+            var lastReportedPercent = -1
             val digest = MessageDigest.getInstance("SHA-256")
+            onProgress(0L, totalBytes)
             connection.inputStream.use { input ->
                 destination.outputStream().buffered().use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -99,6 +106,15 @@ internal object UpdateManager {
                         if (written > MAX_APK_BYTES) throw IOException("حجم فایل به‌روزرسانی بیش از حد مجاز است.")
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
+                        if (totalBytes > 0L) {
+                            val percent = ((written * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                            if (percent != lastReportedPercent) {
+                                onProgress(written, totalBytes)
+                                lastReportedPercent = percent
+                            }
+                        } else if (written == count.toLong() || written % (256L * 1024L) < count) {
+                            onProgress(written, totalBytes)
+                        }
                     }
                 }
             }
