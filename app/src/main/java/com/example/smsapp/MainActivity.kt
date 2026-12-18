@@ -19,6 +19,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -68,13 +69,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -658,10 +657,7 @@ private fun SmsApp(
                                     closeSearch()
                                     showArchived = !showArchived
                                 }) {
-                                    Icon(
-                                        if (showArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
-                                        contentDescription = if (showArchived) "بازگشت به گفتگوها" else "گفتگوهای بایگانی‌شده",
-                                    )
+                                    Text(if (showArchived) "▣" else "▤", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                                 IconButton(onClick = {
                                     closeSearch()
@@ -1100,10 +1096,10 @@ private fun ConversationCard(
             Spacer(Modifier.width(8.dp))
             Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton(onClick = onArchive, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
-                    contentDescription = if (isArchived) "خارج‌کردن گفتگو از بایگانی" else "بایگانی گفتگو",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(
+                    if (isArchived) "▣" else "▤",
+                    fontSize = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
