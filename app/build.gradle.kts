@@ -7,12 +7,10 @@ plugins {
 val signingStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val signingStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val signingKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
-val signingKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 val hasReleaseSigning = listOf(
     signingStorePath,
     signingStorePassword,
     signingKeyAlias,
-    signingKeyPassword,
 ).all { !it.isNullOrBlank() }
 
 android {
@@ -33,7 +31,8 @@ android {
                 storeFile = file(signingStorePath!!)
                 storePassword = signingStorePassword
                 keyAlias = signingKeyAlias
-                keyPassword = signingKeyPassword
+                // PKCS12 uses one password for both the keystore and its private key.
+                keyPassword = signingStorePassword
                 storeType = "PKCS12"
             }
         }
