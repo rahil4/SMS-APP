@@ -1012,7 +1012,6 @@ private fun ConversationCard(
             Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-}
 
 @Composable
 private fun ThreadScreen(
