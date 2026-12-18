@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -58,6 +60,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -415,6 +418,14 @@ private fun SmsApp(
             var pendingConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
             var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
             var selectedConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var conversationGroups by remember { mutableStateOf(ConversationGroupsRepository.loadGroups(context)) }
+            var conversationGroupAssignments by remember { mutableStateOf(ConversationGroupsRepository.loadAssignments(context)) }
+            var selectedConversationGroup by rememberSaveable { mutableStateOf<String?>(null) }
+            var showCreateGroupDialog by remember { mutableStateOf(false) }
+            var showAssignGroupDialog by remember { mutableStateOf(false) }
+            var newConversationGroupName by remember { mutableStateOf("") }
+            var pendingGroupAssignments by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var assignNewGroupAfterCreation by remember { mutableStateOf(false) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var searchQuery by rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
@@ -512,6 +523,44 @@ private fun SmsApp(
                 isSelectingConversations = false
             }
 
+            fun requestGroupAssignment(addresses: Set<String>) {
+                if (addresses.isEmpty()) return
+                pendingGroupAssignments = addresses
+                showAssignGroupDialog = true
+            }
+
+            fun assignConversationsToGroup(addresses: Set<String>, groupName: String?) {
+                ConversationGroupsRepository.assignGroup(context, addresses, groupName)
+                conversationGroupAssignments = ConversationGroupsRepository.loadAssignments(context)
+                Toast.makeText(
+                    context,
+                    if (groupName == null) "گروه ${addresses.size} گفتگو پاک شد."
+                    else "${addresses.size} گفتگو به گروه «$groupName» اضافه شد.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                pendingGroupAssignments = emptySet()
+                showAssignGroupDialog = false
+                clearConversationSelection()
+            }
+
+            fun createConversationGroup() {
+                val name = newConversationGroupName.trim()
+                if (!ConversationGroupsRepository.createGroup(context, name)) {
+                    Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                conversationGroups = ConversationGroupsRepository.loadGroups(context)
+                newConversationGroupName = ""
+                showCreateGroupDialog = false
+                if (assignNewGroupAfterCreation) {
+                    assignNewGroupAfterCreation = false
+                    assignConversationsToGroup(pendingGroupAssignments, name)
+                } else {
+                    selectedConversationGroup = name
+                    Toast.makeText(context, "گروه «$name» ساخته شد.", Toast.LENGTH_SHORT).show()
+                }
+            }
+
             fun toggleMessageSelection(messageId: Long) {
                 selectedMessageIds = if (messageId in selectedMessageIds) {
                     selectedMessageIds - messageId
@@ -563,6 +612,15 @@ private fun SmsApp(
                     showDeleteSelectionDialog -> showDeleteSelectionDialog = false
                     showConversationDeleteDialog -> showConversationDeleteDialog = false
                     showPermanentDeleteDialog -> showPermanentDeleteDialog = false
+                    showCreateGroupDialog -> {
+                        showCreateGroupDialog = false
+                        assignNewGroupAfterCreation = false
+                        pendingGroupAssignments = emptySet()
+                    }
+                    showAssignGroupDialog -> {
+                        showAssignGroupDialog = false
+                        pendingGroupAssignments = emptySet()
+                    }
                     selectedMessageIds.isNotEmpty() -> selectedMessageIds = emptySet()
                     isSelectingConversations -> clearConversationSelection()
                     showSearch -> closeSearch()
@@ -586,7 +644,8 @@ private fun SmsApp(
 
             BackHandler(
                 enabled = showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
-                    selectedMessageIds.isNotEmpty() || isSelectingConversations || showSearch || showSettings || showArchived || showTrash ||
+                    showCreateGroupDialog || showAssignGroupDialog || selectedMessageIds.isNotEmpty() ||
+                    isSelectingConversations || showSearch || showSettings || showArchived || showTrash ||
                     selectedAddress != null || composingNew,
             ) {
                 handleAppBack()
@@ -756,6 +815,10 @@ private fun SmsApp(
                         actions = {
                             if (isSelectingConversations) {
                                 val canAct = selectedConversationAddresses.isNotEmpty()
+                                TextButton(
+                                    enabled = canAct,
+                                    onClick = { requestGroupAssignment(selectedConversationAddresses) },
+                                ) { Text("گروه") }
                                 if (showTrash) {
                                     TextButton(
                                         enabled = canAct,
@@ -806,6 +869,7 @@ private fun SmsApp(
                                     closeSearch()
                                     showArchived = !showArchived
                                     showTrash = false
+                                    selectedConversationGroup = null
                                     requestRefresh()
                                 }) {
                                     ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
@@ -814,6 +878,7 @@ private fun SmsApp(
                                     closeSearch()
                                     showTrash = !showTrash
                                     showArchived = false
+                                    selectedConversationGroup = null
                                     requestRefresh()
                                 }) {
                                     TrashGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
@@ -904,6 +969,15 @@ private fun SmsApp(
                             isRefreshing = isRefreshing,
                             showArchived = showArchived,
                             showTrash = showTrash,
+                            conversationGroups = conversationGroups,
+                            conversationGroupAssignments = conversationGroupAssignments,
+                            selectedConversationGroup = selectedConversationGroup,
+                            onSelectConversationGroup = { selectedConversationGroup = it },
+                            onCreateConversationGroup = {
+                                assignNewGroupAfterCreation = false
+                                newConversationGroupName = ""
+                                showCreateGroupDialog = true
+                            },
                             showSearch = showSearch,
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
@@ -983,6 +1057,73 @@ private fun SmsApp(
                     },
                 )
             }
+            if (showCreateGroupDialog) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showCreateGroupDialog = false
+                        assignNewGroupAfterCreation = false
+                        pendingGroupAssignments = emptySet()
+                    },
+                    title = { Text("گروه جدید") },
+                    text = {
+                        OutlinedTextField(
+                            value = newConversationGroupName,
+                            onValueChange = { newConversationGroupName = it },
+                            label = { Text("نام گروه") },
+                            singleLine = true,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = ::createConversationGroup) { Text("ایجاد") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showCreateGroupDialog = false
+                            assignNewGroupAfterCreation = false
+                            pendingGroupAssignments = emptySet()
+                        }) { Text("لغو") }
+                    },
+                )
+            }
+            if (showAssignGroupDialog) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showAssignGroupDialog = false
+                        pendingGroupAssignments = emptySet()
+                    },
+                    title = { Text("تخصیص ${pendingGroupAssignments.size} گفتگو به گروه") },
+                    text = {
+                        Column {
+                            TextButton(
+                                onClick = { assignConversationsToGroup(pendingGroupAssignments, null) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("بدون گروه / حذف تخصیص") }
+                            conversationGroups.forEach { groupName ->
+                                TextButton(
+                                    onClick = { assignConversationsToGroup(pendingGroupAssignments, groupName) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(groupName) }
+                            }
+                            TextButton(
+                                onClick = {
+                                    assignNewGroupAfterCreation = true
+                                    newConversationGroupName = ""
+                                    showAssignGroupDialog = false
+                                    showCreateGroupDialog = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("+ ساخت گروه جدید") }
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showAssignGroupDialog = false
+                            pendingGroupAssignments = emptySet()
+                        }) { Text("لغو") }
+                    },
+                )
+            }
             if (showPermanentDeleteDialog) {
                 AlertDialog(
                     onDismissRequest = {
@@ -1024,6 +1165,11 @@ private fun InboxScreen(
     isRefreshing: Boolean,
     showArchived: Boolean,
     showTrash: Boolean,
+    conversationGroups: List<String>,
+    conversationGroupAssignments: Map<String, String>,
+    selectedConversationGroup: String?,
+    onSelectConversationGroup: (String?) -> Unit,
+    onCreateConversationGroup: () -> Unit,
     showSearch: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -1048,12 +1194,13 @@ private fun InboxScreen(
     LaunchedEffect(showSearch) {
         if (showSearch) searchFocusRequester.requestFocus()
     }
-    val filteredConversations = remember(conversations, searchQuery) {
+    val filteredConversations = remember(conversations, searchQuery, conversationGroupAssignments, selectedConversationGroup) {
         val query = searchQuery.trim()
         conversations.filter { conversation ->
-            conversation.address.contains(query, ignoreCase = true) ||
-                conversation.displayName.orEmpty().contains(query, ignoreCase = true) ||
-                conversation.lastMessage.contains(query, ignoreCase = true)
+            (selectedConversationGroup == null || conversationGroupAssignments[conversation.address] == selectedConversationGroup) &&
+                (conversation.address.contains(query, ignoreCase = true) ||
+                    conversation.displayName.orEmpty().contains(query, ignoreCase = true) ||
+                    conversation.lastMessage.contains(query, ignoreCase = true))
         }
     }
 
@@ -1070,6 +1217,33 @@ private fun InboxScreen(
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
+            if (!showArchived && !showTrash) {
+                item(key = "conversation-group-tabs") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = selectedConversationGroup == null,
+                            onClick = { onSelectConversationGroup(null) },
+                            label = { Text("همه") },
+                        )
+                        conversationGroups.forEach { groupName ->
+                            FilterChip(
+                                selected = selectedConversationGroup == groupName,
+                                onClick = { onSelectConversationGroup(groupName) },
+                                label = { Text(groupName) },
+                            )
+                        }
+                        TextButton(onClick = onCreateConversationGroup) { Text("+", fontSize = 22.sp) }
+                    }
+                }
+            }
+
             if (availableUpdate != null) {
                 item(key = "available-update") {
                     Card(
