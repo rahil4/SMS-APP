@@ -62,7 +62,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -568,8 +567,8 @@ private fun SmsApp(
                         },
                         actions = {
                             if (selectedMessageIds.isNotEmpty()) {
-                                IconButton(onClick = ::copySelectedMessages) {
-                                    Icon(Icons.Filled.ContentCopy, contentDescription = "کپی پیام‌های انتخاب‌شده")
+                                TextButton(onClick = ::copySelectedMessages) {
+                                    Text("کپی")
                                 }
                                 IconButton(onClick = { showDeleteSelectionDialog = true }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "حذف پیام‌های انتخاب‌شده")
