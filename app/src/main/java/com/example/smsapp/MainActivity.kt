@@ -19,13 +19,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -88,17 +90,22 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1048,15 +1055,57 @@ private fun ConversationCard(
         bottomEnd = if (isLast) 20.dp else 0.dp,
         bottomStart = if (isLast) 20.dp else 0.dp,
     )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val swipeOffset = remember(conversation.address) { Animatable(0f) }
+
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape)) {
+        val archiveRevealWidth = with(density) { maxWidth.toPx() * 0.30f }
+        Box(
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary, shape),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text("▤", modifier = Modifier.padding(start = 20.dp), fontSize = 24.sp, color = Color.White)
+        }
+        Row(
+            modifier = Modifier
+                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface, shape)
+                .then(
+                    if (isArchived) Modifier else Modifier.pointerInput(conversation.address, archiveRevealWidth) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                if (dragAmount < 0f || swipeOffset.value < 0f) {
+                                    change.consume()
+                                    scope.launch {
+                                        swipeOffset.snapTo(
+                                            (swipeOffset.value + dragAmount).coerceIn(-archiveRevealWidth, 0f),
+                                        )
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                scope.launch {
+                                    if (swipeOffset.value <= -archiveRevealWidth) {
+                                        swipeOffset.animateTo(-archiveRevealWidth, tween(160))
+                                        onArchive()
+                                    } else {
+                                        swipeOffset.animateTo(0f, tween(200))
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch { swipeOffset.animateTo(0f, tween(200)) }
+                            },
+                        )
+                    },
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 modifier = Modifier.size(48.dp).background(
                     Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
@@ -1095,15 +1144,14 @@ private fun ConversationCard(
             }
             Spacer(Modifier.width(8.dp))
             Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onClick = onArchive, modifier = Modifier.size(40.dp)) {
-                Text(
-                    if (isArchived) "▣" else "▤",
-                    fontSize = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (isArchived) {
+                IconButton(onClick = onArchive, modifier = Modifier.size(40.dp)) {
+                    Text("▣", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
+}
 
 @Composable
 private fun ThreadScreen(
