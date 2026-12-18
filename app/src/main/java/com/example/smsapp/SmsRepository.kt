@@ -121,17 +121,17 @@ internal object SmsRepository {
         )
     }
 
+    fun messagePartCount(context: Context, body: String): Int {
+        if (body.isBlank()) return 0
+        return smsManager(context).divideMessage(body).size
+    }
+
     @SuppressLint("MissingPermission")
     fun send(context: Context, address: String, body: String) {
         require(address.isNotBlank()) { "شمارهٔ گیرنده را وارد کنید." }
         require(body.isNotBlank()) { "متن پیام خالی است." }
 
-        val smsManager = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
-        } else {
-            @Suppress("DEPRECATION")
-            SmsManager.getDefault()
-        }
+        val smsManager = smsManager(context)
         val parts = smsManager.divideMessage(body)
         val sentIntents = ArrayList<PendingIntent>(parts.size)
         val deliveryIntents = ArrayList<PendingIntent>(parts.size)
@@ -171,4 +171,13 @@ internal object SmsRepository {
             // SMS app is allowed to persist messages in the system SMS database.
         }
     }
+
+    @SuppressLint("MissingPermission")
+    private fun smsManager(context: Context): SmsManager =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
+        } else {
+            @Suppress("DEPRECATION")
+            SmsManager.getDefault()
+        }
 }

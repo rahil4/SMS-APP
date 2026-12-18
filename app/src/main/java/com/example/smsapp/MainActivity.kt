@@ -944,6 +944,9 @@ private fun ThreadScreen(
         if (address == null && pickedContact != null) recipient = pickedContact.first
     }
     val listState = rememberLazyListState()
+    val messagePartCount = remember(message) {
+        runCatching { SmsRepository.messagePartCount(context, message.trim()) }.getOrDefault(0)
+    }
     LaunchedEffect(items.size) {
         if (items.isNotEmpty()) listState.animateScrollToItem(items.lastIndex)
     }
@@ -1017,6 +1020,17 @@ private fun ThreadScreen(
                     value = message,
                     onValueChange = { message = it },
                     placeholder = { Text("نوشتن پیامک…") },
+                    supportingText = if (message.isNotBlank()) {
+                        {
+                            Text(
+                                if (messagePartCount > 1) {
+                                    "این متن به $messagePartCount پیامک تقسیم و ارسال می‌شود."
+                                } else {
+                                    "۱ پیامک"
+                                },
+                            )
+                        }
+                    } else null,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(22.dp),
                     maxLines = 4,
