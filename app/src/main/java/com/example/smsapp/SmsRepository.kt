@@ -36,6 +36,8 @@ internal data class Conversation(
 internal object SmsRepository {
     private const val PREFERENCES_NAME = "sms_app_preferences"
     private const val ARCHIVED_ADDRESSES_KEY = "archived_conversation_addresses"
+    private const val TRASHED_CONVERSATIONS_KEY = "trashed_conversations"
+    private const val TRASH_RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1000
 
     private val projection = arrayOf(
         BaseColumns._ID,
@@ -45,8 +47,14 @@ internal object SmsRepository {
         Telephony.Sms.TYPE,
     )
 
-    fun loadConversations(context: Context, includeArchived: Boolean = false): List<Conversation> {
+    fun loadConversations(
+        context: Context,
+        includeArchived: Boolean = false,
+        includeDeleted: Boolean = false,
+    ): List<Conversation> {
+        purgeExpiredConversations(context)
         val archivedAddresses = archivedAddresses(context)
+        val trashedAt = trashedConversationTimes(context)
         val latestByAddress = LinkedHashMap<String, Conversation>()
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
@@ -69,8 +77,58 @@ internal object SmsRepository {
             }
         }
         return latestByAddress.values.filter { conversation ->
-            (conversation.address in archivedAddresses) == includeArchived
+            val isTrashed = conversation.address in trashedAt
+            if (includeDeleted) {
+                isTrashed
+            } else {
+                !isTrashed && (conversation.address in archivedAddresses) == includeArchived
+            }
         }
+    }
+
+    fun purgeExpiredConversations(context: Context) {
+        val trashedAt = trashedConversationTimes(context)
+        val now = System.currentTimeMillis()
+        val expiredAddresses = trashedAt.filterValues { now - it >= TRASH_RETENTION_MILLIS }.keys.toList()
+        expiredAddresses.forEach { address ->
+            runCatching {
+                context.contentResolver.delete(
+                    Telephony.Sms.CONTENT_URI,
+                    "${Telephony.Sms.ADDRESS} = ?",
+                    arrayOf(address),
+                )
+            }.onSuccess {
+                trashedAt.remove(address)
+                setConversationArchived(context, address, archived = false)
+            }
+        }
+        if (expiredAddresses.isNotEmpty()) saveTrashedConversationTimes(context, trashedAt)
+    }
+
+    fun millisUntilNextTrashExpiration(context: Context): Long? {
+        val earliest = trashedConversationTimes(context).values.minOrNull() ?: return null
+        return (earliest + TRASH_RETENTION_MILLIS - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+
+    fun setConversationDeleted(context: Context, address: String, deleted: Boolean) {
+        if (address.isBlank()) return
+        val trashedAt = trashedConversationTimes(context)
+        if (deleted) trashedAt[address] = System.currentTimeMillis() else trashedAt.remove(address)
+        saveTrashedConversationTimes(context, trashedAt)
+    }
+
+    fun deleteConversationPermanently(context: Context, address: String): Int {
+        if (address.isBlank()) return 0
+        val deletedCount = context.contentResolver.delete(
+            Telephony.Sms.CONTENT_URI,
+            "${Telephony.Sms.ADDRESS} = ?",
+            arrayOf(address),
+        )
+        val trashedAt = trashedConversationTimes(context)
+        trashedAt.remove(address)
+        saveTrashedConversationTimes(context, trashedAt)
+        setConversationArchived(context, address, archived = false)
+        return deletedCount
     }
 
     fun setConversationArchived(context: Context, address: String, archived: Boolean) {
@@ -88,6 +146,29 @@ internal object SmsRepository {
         .getStringSet(ARCHIVED_ADDRESSES_KEY, emptySet())
         ?.toSet()
         .orEmpty()
+
+    private fun trashedConversationTimes(context: Context): MutableMap<String, Long> = context
+        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .getStringSet(TRASHED_CONVERSATIONS_KEY, emptySet())
+        .orEmpty()
+        .mapNotNull { entry ->
+            val separator = entry.indexOf('|')
+            if (separator <= 0 || separator == entry.lastIndex) return@mapNotNull null
+            val timestamp = entry.substring(0, separator).toLongOrNull() ?: return@mapNotNull null
+            entry.substring(separator + 1) to timestamp
+        }
+        .toMap()
+        .toMutableMap()
+
+    private fun saveTrashedConversationTimes(context: Context, trashedAt: Map<String, Long>) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(
+                TRASHED_CONVERSATIONS_KEY,
+                trashedAt.mapTo(mutableSetOf()) { (address, timestamp) -> "$timestamp|$address" },
+            )
+            .apply()
+    }
 
     fun lookupContactName(context: Context, number: String): String? {
         if (number.isBlank() || number == "شمارهٔ ناشناس" ||

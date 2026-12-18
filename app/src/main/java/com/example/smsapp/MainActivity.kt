@@ -19,6 +19,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -54,6 +55,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,6 +80,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,9 +90,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,6 +105,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -399,6 +409,10 @@ private fun SmsApp(
             var isRefreshing by remember { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showArchived by rememberSaveable { mutableStateOf(false) }
+            var showTrash by rememberSaveable { mutableStateOf(false) }
+            var showConversationDeleteDialog by remember { mutableStateOf(false) }
+            var showPermanentDeleteDialog by remember { mutableStateOf(false) }
+            var pendingConversationAction by remember { mutableStateOf<String?>(null) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var searchQuery by rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
@@ -426,6 +440,41 @@ private fun SmsApp(
                     Toast.LENGTH_SHORT,
                 ).show()
                 requestRefresh()
+            }
+
+            fun moveConversationToTrash(address: String) {
+                SmsRepository.setConversationDeleted(context, address, deleted = true)
+                TrashCleanupScheduler.schedule(context)
+                Toast.makeText(context, "گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG).show()
+                requestRefresh()
+            }
+
+            fun restoreConversation(address: String) {
+                SmsRepository.setConversationDeleted(context, address, deleted = false)
+                TrashCleanupScheduler.schedule(context)
+                Toast.makeText(context, "گفتگو بازیابی شد.", Toast.LENGTH_SHORT).show()
+                requestRefresh()
+            }
+
+            fun permanentlyDeleteConversation(address: String) {
+                scope.launch {
+                    try {
+                        val count = withContext(Dispatchers.IO) {
+                            SmsRepository.deleteConversationPermanently(context, address)
+                        }
+                        TrashCleanupScheduler.schedule(context)
+                        Toast.makeText(
+                            context,
+                            if (count > 0) "گفتگو برای همیشه حذف شد." else "گفتگویی برای حذف پیدا نشد.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        requestRefresh()
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "برای حذف پیامک‌ها، برنامه باید پیامک پیش‌فرض باشد.", Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "حذف گفتگو ناموفق بود.", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
 
             fun toggleMessageSelection(messageId: Long) {
@@ -477,6 +526,8 @@ private fun SmsApp(
             fun handleAppBack() {
                 when {
                     showDeleteSelectionDialog -> showDeleteSelectionDialog = false
+                    showConversationDeleteDialog -> showConversationDeleteDialog = false
+                    showPermanentDeleteDialog -> showPermanentDeleteDialog = false
                     selectedMessageIds.isNotEmpty() -> selectedMessageIds = emptySet()
                     showSearch -> closeSearch()
                     showSettings -> showSettings = false
@@ -490,12 +541,17 @@ private fun SmsApp(
                         showArchived = false
                         requestRefresh()
                     }
+                    showTrash -> {
+                        showTrash = false
+                        requestRefresh()
+                    }
                 }
             }
 
             BackHandler(
-                enabled = showDeleteSelectionDialog || selectedMessageIds.isNotEmpty() || showSearch ||
-                    showSettings || showArchived || selectedAddress != null || composingNew,
+                enabled = showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
+                    selectedMessageIds.isNotEmpty() || showSearch || showSettings || showArchived || showTrash ||
+                    selectedAddress != null || composingNew,
             ) {
                 handleAppBack()
             }
@@ -545,6 +601,7 @@ private fun SmsApp(
             }
 
             LaunchedEffect(Unit) {
+                TrashCleanupScheduler.schedule(context)
                 checkForUpdates()
             }
 
@@ -561,7 +618,7 @@ private fun SmsApp(
                 }
             }
 
-            LaunchedEffect(refreshToken, selectedAddress, isDefaultSmsApp, showArchived) {
+            LaunchedEffect(refreshToken, selectedAddress, isDefaultSmsApp, showArchived, showTrash) {
                 if (!isDefaultSmsApp) {
                     conversations = emptyList()
                     thread = emptyList()
@@ -573,7 +630,11 @@ private fun SmsApp(
                             if (selectedAddress != null) {
                                 null to SmsRepository.loadThread(context, selectedAddress!!)
                             } else {
-                                SmsRepository.loadConversations(context, includeArchived = showArchived) to emptyList()
+                                SmsRepository.loadConversations(
+                                    context,
+                                    includeArchived = showArchived,
+                                    includeDeleted = showTrash,
+                                ) to emptyList()
                             }
                         }
                         if (selectedAddress != null) thread = data.second else conversations = data.first.orEmpty()
@@ -597,6 +658,7 @@ private fun SmsApp(
                             when {
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
+                                showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
                                 selectedAddress != null || composingNew -> Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -646,7 +708,7 @@ private fun SmsApp(
                                 IconButton(onClick = { selectedMessageIds = emptySet() }) {
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
-                            } else if (showSettings || showArchived || selectedAddress != null || composingNew) {
+                            } else if (showSettings || showArchived || showTrash || selectedAddress != null || composingNew) {
                                 TextButton(onClick = ::handleAppBack) { Text("بازگشت") }
                             }
                         },
@@ -665,8 +727,18 @@ private fun SmsApp(
                                 IconButton(onClick = {
                                     closeSearch()
                                     showArchived = !showArchived
+                                    showTrash = false
+                                    requestRefresh()
                                 }) {
-                                    Text(if (showArchived) "▣" else "▤", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                                    ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                }
+                                IconButton(onClick = {
+                                    closeSearch()
+                                    showTrash = !showTrash
+                                    showArchived = false
+                                    requestRefresh()
+                                }) {
+                                    TrashGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                                 }
                                 IconButton(onClick = {
                                     closeSearch()
@@ -687,7 +759,7 @@ private fun SmsApp(
                     )
                 },
                 floatingActionButton = {
-                    if (selectedAddress == null && !composingNew && !showSettings) {
+                    if (selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash) {
                         FloatingActionButton(
                             onClick = {
                                 closeSearch()
@@ -753,6 +825,7 @@ private fun SmsApp(
                             downloadProgress = downloadProgress,
                             isRefreshing = isRefreshing,
                             showArchived = showArchived,
+                            showTrash = showTrash,
                             showSearch = showSearch,
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
@@ -762,6 +835,16 @@ private fun SmsApp(
                             onRequestDefault = onRequestDefault,
                             onRequestContactsPermission = onRequestContactsPermission,
                             onArchiveConversation = ::setArchived,
+                            onMoveToTrash = ::moveConversationToTrash,
+                            onRestoreConversation = ::restoreConversation,
+                            onRequestConversationDelete = { address ->
+                                pendingConversationAction = address
+                                showConversationDeleteDialog = true
+                            },
+                            onRequestPermanentDelete = { address ->
+                                pendingConversationAction = address
+                                showPermanentDeleteDialog = true
+                            },
                             onOpen = { address ->
                                 selectedMessageIds = emptySet()
                                 closeSearch()
@@ -788,6 +871,52 @@ private fun SmsApp(
                     },
                 )
             }
+            if (showConversationDeleteDialog) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showConversationDeleteDialog = false
+                        pendingConversationAction = null
+                    },
+                    title = { Text("انتقال گفتگو به سطل بازیافت؟") },
+                    text = { Text("گفتگو تا ۳۰ روز در سطل بازیافت می‌ماند و می‌توانید آن را بازیابی کنید.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showConversationDeleteDialog = false
+                            pendingConversationAction?.let(::moveConversationToTrash)
+                            pendingConversationAction = null
+                        }) { Text("انتقال به سطل بازیافت", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showConversationDeleteDialog = false
+                            pendingConversationAction = null
+                        }) { Text("لغو") }
+                    },
+                )
+            }
+            if (showPermanentDeleteDialog) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showPermanentDeleteDialog = false
+                        pendingConversationAction = null
+                    },
+                    title = { Text("حذف دائمی گفتگو؟") },
+                    text = { Text("این گفتگو و پیامک‌های آن برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showPermanentDeleteDialog = false
+                            pendingConversationAction?.let(::permanentlyDeleteConversation)
+                            pendingConversationAction = null
+                        }) { Text("حذف دائمی", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showPermanentDeleteDialog = false
+                            pendingConversationAction = null
+                        }) { Text("لغو") }
+                    },
+                )
+            }
         }
     }
 }
@@ -804,6 +933,7 @@ private fun InboxScreen(
     downloadProgress: Int?,
     isRefreshing: Boolean,
     showArchived: Boolean,
+    showTrash: Boolean,
     showSearch: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -813,6 +943,10 @@ private fun InboxScreen(
     onRequestDefault: () -> Unit,
     onRequestContactsPermission: () -> Unit,
     onArchiveConversation: (String, Boolean) -> Unit,
+    onMoveToTrash: (String) -> Unit,
+    onRestoreConversation: (String) -> Unit,
+    onRequestConversationDelete: (String) -> Unit,
+    onRequestPermanentDelete: (String) -> Unit,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -949,8 +1083,11 @@ private fun InboxScreen(
                     }
                     filteredConversations.isEmpty() -> item(key = "no-conversations") {
                         EmptyMessage(
-                            if (showArchived) "گفتگوی بایگانی‌شده‌ای ندارید."
-                            else "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید.",
+                            when {
+                                showTrash -> "سطل بازیافت خالی است."
+                                showArchived -> "گفتگوی بایگانی‌شده‌ای ندارید."
+                                else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
+                            },
                         )
                     }
                     else -> itemsIndexed(
@@ -963,7 +1100,12 @@ private fun InboxScreen(
                                 isFirst = index == 0,
                                 isLast = index == filteredConversations.lastIndex,
                                 isArchived = showArchived,
+                                isTrash = showTrash,
                                 onArchive = { onArchiveConversation(conversation.address, !showArchived) },
+                                onMoveToTrash = { onMoveToTrash(conversation.address) },
+                                onRestore = { onRestoreConversation(conversation.address) },
+                                onRequestDelete = { onRequestConversationDelete(conversation.address) },
+                                onRequestPermanentDelete = { onRequestPermanentDelete(conversation.address) },
                                 onClick = { onOpen(conversation.address) },
                             )
                             if (index < filteredConversations.lastIndex) {
@@ -1042,13 +1184,19 @@ private fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationCard(
     conversation: Conversation,
     isFirst: Boolean,
     isLast: Boolean,
     isArchived: Boolean,
+    isTrash: Boolean,
     onArchive: () -> Unit,
+    onMoveToTrash: () -> Unit,
+    onRestore: () -> Unit,
+    onRequestDelete: () -> Unit,
+    onRequestPermanentDelete: () -> Unit,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(
@@ -1060,116 +1208,192 @@ private fun ConversationCard(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val swipeOffset = remember(conversation.address) { Animatable(0f) }
+    var menuExpanded by remember(conversation.address) { mutableStateOf(false) }
+    val originalViewConfiguration = LocalViewConfiguration.current
+    val threeSecondViewConfiguration = remember(originalViewConfiguration) {
+        object : ViewConfiguration by originalViewConfiguration {
+            override val longPressTimeoutMillis: Long = 3_000L
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape)) {
         val rowWidthPx = with(density) { maxWidth.toPx() }
-        val archiveRevealWidth = rowWidthPx * 0.30f
+        val revealWidth = rowWidthPx * 0.30f
+        val drag = swipeOffset.value
+        val revealedProgress = (kotlin.math.abs(drag) / revealWidth).coerceIn(0f, 1f)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val glyphSize = 36.dp
             Box(
                 modifier = Modifier
-                    .size(glyphSize)
+                    .size(36.dp)
                     .absoluteOffset {
-                        IntOffset(
-                            (rowWidthPx / 2f + swipeOffset.value / 2f).roundToInt(),
-                            0,
-                        )
-                    },
+                        val horizontalShift = if (drag < 0f) {
+                            rowWidthPx / 2f + drag / 2f
+                        } else {
+                            -rowWidthPx / 2f + drag / 2f
+                        }
+                        IntOffset(horizontalShift.roundToInt(), 0)
+                    }
+                    .graphicsLayer { alpha = revealedProgress },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "▤",
-                    modifier = Modifier.graphicsLayer {
-                        alpha = (kotlin.math.abs(swipeOffset.value) / archiveRevealWidth).coerceIn(0f, 1f)
-                    },
-                    fontSize = 24.sp,
-                    color = Color(0xFFFFD54F),
-                )
+                if (drag < 0f) {
+                    ArchiveGlyph(tint = Color(0xFFFFD54F), modifier = Modifier.size(25.dp))
+                } else {
+                    TrashGlyph(tint = Color(0xFFFF6B6B), modifier = Modifier.size(25.dp))
+                }
             }
         }
-        Row(
-            modifier = Modifier
-                .absoluteOffset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                .fillMaxWidth()
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surface, shape)
-                .then(
-                    if (isArchived) Modifier else Modifier.pointerInput(conversation.address, archiveRevealWidth) {
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, dragAmount ->
-                                if (dragAmount < 0f || swipeOffset.value < 0f) {
+        CompositionLocalProvider(LocalViewConfiguration provides threeSecondViewConfiguration) {
+            Row(
+                modifier = Modifier
+                    .absoluteOffset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surface, shape)
+                    .then(
+                        if (isTrash) Modifier else Modifier.pointerInput(conversation.address, isArchived, revealWidth) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { change, dragAmount ->
+                                    val nextOffset = swipeOffset.value + dragAmount
+                                    val minOffset = if (isArchived) 0f else -revealWidth
                                     change.consume()
                                     scope.launch {
-                                        swipeOffset.snapTo(
-                                            (swipeOffset.value + dragAmount).coerceIn(-archiveRevealWidth, 0f),
-                                        )
+                                        swipeOffset.snapTo(nextOffset.coerceIn(minOffset, revealWidth))
                                     }
-                                }
-                            },
-                            onDragEnd = {
-                                scope.launch {
-                                    if (swipeOffset.value <= -archiveRevealWidth) {
-                                        swipeOffset.animateTo(-archiveRevealWidth, tween(160))
-                                        onArchive()
-                                    } else {
-                                        swipeOffset.animateTo(0f, tween(200))
+                                },
+                                onDragEnd = {
+                                    scope.launch {
+                                        when {
+                                            swipeOffset.value <= -revealWidth && !isArchived -> {
+                                                swipeOffset.animateTo(-revealWidth, tween(160))
+                                                onArchive()
+                                            }
+                                            swipeOffset.value >= revealWidth -> {
+                                                swipeOffset.animateTo(revealWidth, tween(160))
+                                                onMoveToTrash()
+                                            }
+                                            else -> swipeOffset.animateTo(0f, tween(200))
+                                        }
                                     }
-                                }
-                            },
-                            onDragCancel = {
-                                scope.launch { swipeOffset.animateTo(0f, tween(200)) }
-                            },
-                        )
-                    },
-                )
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier.size(48.dp).background(
-                    Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
-                    CircleShape,
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text((conversation.displayName ?: conversation.address).take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                val conversationTitle = conversation.displayName ?: conversation.address
-                Text(
-                    conversationTitle,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = if (conversation.displayName == null) {
-                        MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
-                    } else {
-                        MaterialTheme.typography.bodyLarge
-                    },
-                    textAlign = if (conversation.displayName == null) TextAlign.End else TextAlign.Start,
-                )
-                if (conversation.displayName != null) {
-                    Text(
-                        conversation.address,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
+                                },
+                                onDragCancel = {
+                                    scope.launch { swipeOffset.animateTo(0f, tween(200)) }
+                                },
+                            )
+                        },
                     )
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = { menuExpanded = true },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.size(48.dp).background(
+                        Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
+                        CircleShape,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text((conversation.displayName ?: conversation.address).take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(conversation.lastMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (isArchived) {
-                IconButton(onClick = onArchive, modifier = Modifier.size(40.dp)) {
-                    Text("▣", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    val conversationTitle = conversation.displayName ?: conversation.address
+                    Text(
+                        conversationTitle,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = if (conversation.displayName == null) {
+                            MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+                        } else {
+                            MaterialTheme.typography.bodyLarge
+                        },
+                        textAlign = if (conversation.displayName == null) TextAlign.End else TextAlign.Start,
+                    )
+                    if (conversation.displayName != null) {
+                        Text(
+                            conversation.address,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(conversation.lastMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Spacer(Modifier.width(8.dp))
+                Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            if (isTrash) {
+                DropdownMenuItem(
+                    text = { Text("بازیابی گفتگو") },
+                    leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onRestore() },
+                )
+                DropdownMenuItem(
+                    text = { Text("حذف دائمی", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onRequestPermanentDelete() },
+                )
+            } else {
+                DropdownMenuItem(
+                    text = { Text(if (isArchived) "خارج‌کردن از بایگانی" else "بایگانی گفتگو") },
+                    leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onArchive() },
+                )
+                DropdownMenuItem(
+                    text = { Text("انتقال به سطل بازیافت", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onRequestDelete() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        drawRect(
+            color = tint,
+            topLeft = Offset(size.width * 0.12f, size.height * 0.32f),
+            size = Size(size.width * 0.76f, size.height * 0.54f),
+            style = Stroke(width = stroke),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(size.width * 0.06f, size.height * 0.12f),
+            size = Size(size.width * 0.88f, size.height * 0.24f),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(size.width * 0.38f, size.height * 0.53f),
+            end = Offset(size.width * 0.62f, size.height * 0.53f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun TrashGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        drawLine(tint, Offset(size.width * 0.18f, size.height * 0.25f), Offset(size.width * 0.82f, size.height * 0.25f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.38f, size.height * 0.14f), Offset(size.width * 0.62f, size.height * 0.14f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.25f, size.height * 0.33f), Offset(size.width * 0.31f, size.height * 0.87f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.75f, size.height * 0.33f), Offset(size.width * 0.69f, size.height * 0.87f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.31f, size.height * 0.87f), Offset(size.width * 0.69f, size.height * 0.87f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.44f, size.height * 0.43f), Offset(size.width * 0.46f, size.height * 0.74f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.56f, size.height * 0.43f), Offset(size.width * 0.54f, size.height * 0.74f), stroke, StrokeCap.Round)
     }
 }
 
