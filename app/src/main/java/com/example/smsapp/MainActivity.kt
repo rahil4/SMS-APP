@@ -80,13 +80,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -931,7 +926,9 @@ private fun SmsApp(
                                     closeSearch()
                                     requestRefresh()
                                 },
-                                icon = { Icon(Icons.Filled.ChatBubble, contentDescription = null) },
+                                icon = {
+                                    CategoryGlyph("messages", if (!showSettings && !showArchived && !showTrash && selectedInboxCategory == "all") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
                                 label = { Text("پیام‌ها") },
                             )
                             NavigationBarItem(
@@ -945,7 +942,9 @@ private fun SmsApp(
                                     closeSearch()
                                     requestRefresh()
                                 },
-                                icon = { Icon(Icons.Filled.People, contentDescription = null) },
+                                icon = {
+                                    CategoryGlyph("contacts", if (!showSettings && !showArchived && !showTrash && selectedInboxCategory == "contacts") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
                                 label = { Text("مخاطبین") },
                             )
                             NavigationBarItem(
@@ -959,7 +958,9 @@ private fun SmsApp(
                                     closeSearch()
                                     requestRefresh()
                                 },
-                                icon = { Icon(Icons.Filled.History, contentDescription = null) },
+                                icon = {
+                                    CategoryGlyph("history", if (!showSettings && showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
                                 label = { Text("تاریخچه") },
                             )
                             NavigationBarItem(
@@ -970,7 +971,9 @@ private fun SmsApp(
                                     showTrash = false
                                     showSettings = !showSettings
                                 },
-                                icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
+                                icon = {
+                                    CategoryGlyph("more", if (showSettings) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
                                 label = { Text("بیشتر") },
                             )
                         }
@@ -1689,6 +1692,66 @@ private fun InboxScreen(
 }
 
 @Composable
+private fun CategoryGlyph(
+    kind: String,
+    tint: Color,
+    modifier: Modifier = Modifier.size(24.dp),
+) {
+    Canvas(modifier) {
+        val unit = size.minDimension
+        val stroke = unit * 0.085f
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        when (kind) {
+            "contacts", "groups" -> {
+                val isGroup = kind == "groups"
+                val headRadius = if (isGroup) unit * 0.105f else unit * 0.14f
+                val headY = if (isGroup) size.height * 0.30f else size.height * 0.30f
+                val headCenters = if (isGroup) {
+                    listOf(Offset(size.width * 0.28f, headY + unit * 0.03f), Offset(centerX, headY - unit * 0.02f), Offset(size.width * 0.72f, headY + unit * 0.03f))
+                } else {
+                    listOf(Offset(centerX, headY))
+                }
+                headCenters.forEach { drawCircle(tint, headRadius, it) }
+                if (isGroup) {
+                    drawArc(tint, 185f, 170f, false, Offset(size.width * 0.08f, size.height * 0.47f), Size(size.width * 0.48f, size.height * 0.42f), style = Stroke(stroke))
+                    drawArc(tint, 175f, 170f, false, Offset(size.width * 0.44f, size.height * 0.47f), Size(size.width * 0.48f, size.height * 0.42f), style = Stroke(stroke))
+                } else {
+                    drawArc(tint, 180f, 180f, false, Offset(size.width * 0.18f, size.height * 0.43f), Size(size.width * 0.64f, size.height * 0.48f), style = Stroke(stroke))
+                }
+            }
+            "history" -> {
+                drawCircle(tint, radius = unit * 0.39f, center = Offset(centerX, centerY), style = Stroke(stroke))
+                drawLine(tint, Offset(centerX, centerY), Offset(centerX, size.height * 0.27f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(centerX, centerY), Offset(size.width * 0.70f, size.height * 0.58f), stroke, StrokeCap.Round)
+            }
+            "more" -> {
+                val radius = unit * 0.075f
+                for (row in 0..2) for (column in 0..2) {
+                    drawCircle(
+                        tint,
+                        radius,
+                        Offset(size.width * (0.24f + column * 0.26f), size.height * (0.24f + row * 0.26f)),
+                    )
+                }
+            }
+            else -> {
+                drawRoundRect(
+                    tint,
+                    topLeft = Offset(size.width * 0.12f, size.height * 0.15f),
+                    size = Size(size.width * 0.76f, size.height * 0.62f),
+                    style = Stroke(stroke),
+                )
+                drawLine(tint, Offset(size.width * 0.28f, size.height * 0.88f), Offset(size.width * 0.43f, size.height * 0.75f), stroke, StrokeCap.Round)
+                drawCircle(tint, stroke * 0.65f, Offset(size.width * 0.38f, size.height * 0.46f))
+                drawCircle(tint, stroke * 0.65f, Offset(centerX, size.height * 0.46f))
+                drawCircle(tint, stroke * 0.65f, Offset(size.width * 0.62f, size.height * 0.46f))
+            }
+        }
+    }
+}
+
+@Composable
 private fun InboxCategoryTabs(
     selectedCategory: String,
     onSelectCategory: (String) -> Unit,
@@ -1701,21 +1764,21 @@ private fun InboxCategoryTabs(
     ) {
         InboxCategoryTabItem(
             label = "همه",
-            icon = Icons.Filled.Home,
+            icon = "home",
             selected = selectedCategory == "all",
             onClick = { onSelectCategory("all") },
             modifier = Modifier.weight(1f),
         )
         InboxCategoryTabItem(
             label = "مخاطبین",
-            icon = Icons.Filled.People,
+            icon = "contacts",
             selected = selectedCategory == "contacts",
             onClick = { onSelectCategory("contacts") },
             modifier = Modifier.weight(1f),
         )
         InboxCategoryTabItem(
             label = "گروه‌ها",
-            icon = Icons.Filled.Groups,
+            icon = "groups",
             selected = selectedCategory == "groups",
             onClick = { onSelectCategory("groups") },
             modifier = Modifier.weight(1f),
@@ -1727,7 +1790,7 @@ private fun InboxCategoryTabs(
 @Composable
 private fun InboxCategoryTabItem(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1738,12 +1801,17 @@ private fun InboxCategoryTabItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val iconTint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            if (icon == "home") {
+                Icon(
+                    imageVector = Icons.Filled.Home,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = iconTint,
+                )
+            } else {
+                CategoryGlyph(icon, iconTint)
+            }
             Spacer(Modifier.width(8.dp))
             Text(
                 text = label,
