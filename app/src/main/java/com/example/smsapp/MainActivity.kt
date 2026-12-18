@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -45,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,12 +56,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -78,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -327,14 +332,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val AppColors = lightColorScheme(
-    primary = Color(0xFF5554C8),
+private val AppColors = darkColorScheme(
+    primary = Color(0xFF8B82FF),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE7E6FF),
-    secondary = Color(0xFF087E78),
-    background = Color(0xFFF7F6FB),
-    surface = Color.White,
-    surfaceVariant = Color(0xFFEDECF4),
+    primaryContainer = Color(0xFF322F70),
+    onPrimaryContainer = Color(0xFFE8E6FF),
+    secondary = Color(0xFFA78BFA),
+    onSecondary = Color(0xFF19112E),
+    background = Color(0xFF09090B),
+    onBackground = Color(0xFFF4F4F5),
+    surface = Color(0xFF18181B),
+    onSurface = Color(0xFFF4F4F5),
+    surfaceVariant = Color(0xFF27272A),
+    onSurfaceVariant = Color(0xFFA1A1AA),
+    outline = Color(0xFF3F3F46),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -519,6 +530,8 @@ private fun SmsApp(
             }
 
             Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
                 contentWindowInsets = WindowInsets.navigationBars,
                 topBar = {
                     TopAppBar(
@@ -526,29 +539,44 @@ private fun SmsApp(
                             when {
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
-                                selectedAddress != null || composingNew -> Column {
-                                    Text(
-                                        if (selectedAddress != null) threadContactName ?: selectedAddress!!
-                                        else pickedContact?.second ?: "پیام جدید",
-                                        fontWeight = FontWeight.Bold,
-                                        style = if (selectedAddress != null && threadContactName == null) {
-                                            MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr)
-                                        } else {
-                                            MaterialTheme.typography.titleLarge
-                                        },
-                                    )
-                                    if (selectedAddress != null && threadContactName != null) {
+                                selectedAddress != null || composingNew -> Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .background(
+                                                Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
+                                                CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("✦", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column {
                                         Text(
-                                            selectedAddress!!,
-                                            style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            if (selectedAddress != null) threadContactName ?: selectedAddress!!
+                                            else pickedContact?.second ?: "پیام جدید",
+                                            fontWeight = FontWeight.Bold,
+                                            style = if (selectedAddress != null && threadContactName == null) {
+                                                MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr)
+                                            } else {
+                                                MaterialTheme.typography.titleMedium
+                                            },
                                         )
-                                    } else if (composingNew && pickedContact != null) {
-                                        Text(
-                                            pickedContact.first,
-                                            style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        val subtitle = when {
+                                            selectedAddress != null -> selectedAddress
+                                            composingNew -> pickedContact?.first
+                                            else -> null
+                                        }
+                                        if (!subtitle.isNullOrBlank()) {
+                                            Text(
+                                                subtitle,
+                                                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                                 else -> Spacer(Modifier.width(1.dp))
@@ -595,6 +623,12 @@ private fun SmsApp(
                                 TextButton(onClick = ::requestRefresh) { Text("تازه‌سازی") }
                             }
                         },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            actionIconContentColor = MaterialTheme.colorScheme.primary,
+                        ),
                     )
                 },
                 floatingActionButton = {
@@ -737,8 +771,11 @@ private fun InboxScreen(
         modifier = modifier,
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, Color(0xFF101014))))
+                .padding(horizontal = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
             if (availableUpdate != null) {
@@ -886,7 +923,10 @@ private fun SettingsScreen(
 @Composable
 private fun ConversationCard(conversation: Conversation, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -895,10 +935,13 @@ private fun ConversationCard(conversation: Conversation, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                modifier = Modifier.size(48.dp).background(
+                    Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
+                    CircleShape,
+                ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text((conversation.displayName ?: conversation.address).take(1), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text((conversation.displayName ?: conversation.address).take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -959,7 +1002,11 @@ private fun ThreadScreen(
         if (items.isNotEmpty()) listState.animateScrollToItem(items.lastIndex)
     }
 
-    Column(modifier = modifier) {
+    Column(
+        modifier = modifier.background(
+            Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, Color(0xFF101014))),
+        ),
+    ) {
         if (address == null) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1019,7 +1066,7 @@ private fun ThreadScreen(
                 }
             }
         }
-        Surface(shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
+        Surface(shadowElevation = 10.dp, color = MaterialTheme.colorScheme.background) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -1040,7 +1087,18 @@ private fun ThreadScreen(
                         }
                     } else null,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                    ),
                     maxLines = 4,
                 )
                 Spacer(Modifier.width(8.dp))
@@ -1055,6 +1113,11 @@ private fun ThreadScreen(
                         }
                     },
                     enabled = message.isNotBlank(),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF5B52EB),
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
                     modifier = Modifier.padding(bottom = 4.dp),
                 ) { Text("ارسال") }
             }
@@ -1077,21 +1140,36 @@ private fun MessageBubble(
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 320.dp)
                 .background(
-                    color = if (isSelected || item.isOutgoing) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surface,
+                    brush = if (item.isOutgoing) {
+                        Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED)))
+                    } else {
+                        Brush.linearGradient(listOf(Color(0xFF202024), Color(0xFF18181B)))
+                    },
                     shape = bubbleShape,
                 )
                 .then(
-                    if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, bubbleShape)
+                    if (isSelected) Modifier.border(2.dp, Color(0xFFA5B4FC), bubbleShape)
+                    else if (!item.isOutgoing) Modifier.border(1.dp, Color.White.copy(alpha = 0.07f), bubbleShape)
                     else Modifier,
                 )
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 15.dp, vertical = 11.dp),
         ) {
-            Text(item.body, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                item.body,
+                color = if (item.isOutgoing) Color.White else MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+            )
             Spacer(Modifier.height(4.dp))
-            Text(formatTime(item.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                formatTime(item.date),
+                modifier = Modifier.align(Alignment.End),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (item.isOutgoing) Color.White.copy(alpha = 0.68f)
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
