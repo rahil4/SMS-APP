@@ -123,13 +123,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         refreshToken++
-    }
-
-    private val sendPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val queued = pendingSms
+        val queued = pendingSms ?: return@registerForActivityResult
         pendingSms = null
-        if (granted && queued != null) sendNow(queued.first, queued.second)
-        else if (!granted) toast("برای ارسال پیامک، اجازهٔ ارسال پیامک لازم است.")
+        val canSend = listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
+            .all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+        if (canSend) sendNow(queued.first, queued.second)
+        else toast("برای ارسال چندبخشی پیامک، اجازهٔ ارسال پیام و وضعیت تلفن لازم است.")
     }
 
     private val contactsPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -269,6 +268,7 @@ class MainActivity : ComponentActivity() {
             add(Manifest.permission.READ_SMS)
             add(Manifest.permission.RECEIVE_SMS)
             add(Manifest.permission.SEND_SMS)
+            add(Manifest.permission.READ_PHONE_STATE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -292,12 +292,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendMessage(address: String, body: String) {
-        // Sending through SmsManager is controlled by SEND_SMS. The SMS role is needed for
-        // inbox/provider management, not for dispatching an SMS, so do not block on stale role state.
+        // SmsManager's carrier-aware segmentation may query SIM group information (GID1),
+        // which Android protects with READ_PHONE_STATE on some devices.
         updateDefaultRole()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+        val requiredPermissions = listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
+        if (requiredPermissions.any {
+                ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            }
+        ) {
             pendingSms = address to body
-            sendPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+            toast("برای ارسال پیامک‌های چندبخشی، اجازهٔ پیامک و وضعیت تلفن را تأیید کنید.")
+            val missingPermissions = requiredPermissions.filter {
+                ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            }
+            smsPermissionsLauncher.launch(missingPermissions.toTypedArray())
             return
         }
         sendNow(address, body)
