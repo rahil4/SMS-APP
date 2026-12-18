@@ -53,6 +53,32 @@ internal object ConversationGroupsRepository {
         saveAssignments(context, assignments)
     }
 
+    fun renameGroup(context: Context, oldName: String, rawNewName: String): Boolean {
+        val existingName = oldName.trim()
+        val newName = rawNewName.trim()
+        val groups = loadGroups(context)
+        if (existingName !in groups || newName.isBlank() || newName == ALL_GROUP_NAME) return false
+        if (groups.any { it != existingName && it.equals(newName, ignoreCase = true) }) return false
+        if (newName == existingName) return true
+
+        saveGroups(context, groups.map { if (it == existingName) newName else it })
+        val assignments = loadAssignments(context).mapValues { (_, groupName) ->
+            if (groupName == existingName) newName else groupName
+        }
+        saveAssignments(context, assignments)
+        return true
+    }
+
+    fun deleteGroup(context: Context, groupName: String): Boolean {
+        val name = groupName.trim()
+        if (name.isBlank() || name == ALL_GROUP_NAME) return false
+        val groups = loadGroups(context)
+        if (name !in groups) return false
+        saveGroups(context, groups.filterNot { it == name })
+        saveAssignments(context, loadAssignments(context).filterValues { it != name })
+        return true
+    }
+
     private fun saveGroups(context: Context, groups: List<String>) {
         val array = JSONArray()
         groups.forEach(array::put)

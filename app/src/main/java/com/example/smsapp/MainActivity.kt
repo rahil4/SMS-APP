@@ -81,6 +81,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -980,6 +981,30 @@ private fun SmsApp(
                                 newConversationGroupName = ""
                                 showCreateGroupDialog = true
                             },
+                            onRenameConversationGroup = { oldName, newName ->
+                                if (!ConversationGroupsRepository.renameGroup(context, oldName, newName)) {
+                                    Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
+                                    false
+                                } else {
+                                    conversationGroups = ConversationGroupsRepository.loadGroups(context)
+                                    conversationGroupAssignments = ConversationGroupsRepository.loadAssignments(context)
+                                    selectedConversationGroup = newName.trim()
+                                    Toast.makeText(context, "نام گروه به «${newName.trim()}» تغییر کرد.", Toast.LENGTH_SHORT).show()
+                                    true
+                                }
+                            },
+                            onDeleteConversationGroup = { groupName ->
+                                if (!ConversationGroupsRepository.deleteGroup(context, groupName)) {
+                                    Toast.makeText(context, "حذف گروه انجام نشد.", Toast.LENGTH_SHORT).show()
+                                    false
+                                } else {
+                                    conversationGroups = ConversationGroupsRepository.loadGroups(context)
+                                    conversationGroupAssignments = ConversationGroupsRepository.loadAssignments(context)
+                                    selectedConversationGroup = null
+                                    Toast.makeText(context, "گروه «$groupName» حذف شد؛ گفتگوها باقی ماندند.", Toast.LENGTH_SHORT).show()
+                                    true
+                                }
+                            },
                             showSearch = showSearch,
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
@@ -1172,6 +1197,8 @@ private fun InboxScreen(
     selectedConversationGroup: String?,
     onSelectConversationGroup: (String?) -> Unit,
     onCreateConversationGroup: () -> Unit,
+    onRenameConversationGroup: (String, String) -> Boolean,
+    onDeleteConversationGroup: (String) -> Boolean,
     showSearch: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -1193,6 +1220,10 @@ private fun InboxScreen(
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
+    var showGroupActionsMenu by remember { mutableStateOf(false) }
+    var editingGroupName by remember { mutableStateOf<String?>(null) }
+    var renameGroupValue by remember { mutableStateOf("") }
+    var deletingGroupName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(showSearch) {
         if (showSearch) searchFocusRequester.requestFocus()
     }
@@ -1350,6 +1381,46 @@ private fun InboxScreen(
                                     )
                                 }
                             }
+                            if (selectedConversationGroup != null) {
+                                Box {
+                                    IconButton(
+                                        onClick = { showGroupActionsMenu = true },
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.MoreVert,
+                                            contentDescription = "مدیریت گروه ${selectedConversationGroup}",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showGroupActionsMenu,
+                                        onDismissRequest = { showGroupActionsMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("ویرایش نام گروه") },
+                                            leadingIcon = {
+                                                Icon(Icons.Filled.Edit, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showGroupActionsMenu = false
+                                                renameGroupValue = selectedConversationGroup.orEmpty()
+                                                editingGroupName = selectedConversationGroup
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("حذف گروه", color = MaterialTheme.colorScheme.error) },
+                                            leadingIcon = {
+                                                Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                            },
+                                            onClick = {
+                                                showGroupActionsMenu = false
+                                                deletingGroupName = selectedConversationGroup
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             IconButton(
                                 onClick = onCreateConversationGroup,
                                 modifier = Modifier
@@ -1461,6 +1532,45 @@ private fun InboxScreen(
                 }
             }
         }
+    }
+    editingGroupName?.let { oldName ->
+        AlertDialog(
+            onDismissRequest = { editingGroupName = null },
+            title = { Text("ویرایش نام گروه") },
+            text = {
+                OutlinedTextField(
+                    value = renameGroupValue,
+                    onValueChange = { renameGroupValue = it },
+                    label = { Text("نام گروه") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (onRenameConversationGroup(oldName, renameGroupValue)) editingGroupName = null
+                }) { Text("ذخیره") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingGroupName = null }) { Text("لغو") }
+            },
+        )
+    }
+    deletingGroupName?.let { groupName ->
+        AlertDialog(
+            onDismissRequest = { deletingGroupName = null },
+            title = { Text("حذف گروه «$groupName»؟") },
+            text = {
+                Text("گروه حذف می‌شود و گفتگوهای آن در بخش «همه» باقی می‌مانند. پیامک‌ها حذف نخواهند شد.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (onDeleteConversationGroup(groupName)) deletingGroupName = null
+                }) { Text("حذف گروه", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingGroupName = null }) { Text("لغو") }
+            },
+        )
     }
 }
 
