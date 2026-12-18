@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,7 +51,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -67,6 +69,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -81,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -447,8 +451,26 @@ private fun SmsApp(
                 }
             }
 
-            BackHandler(enabled = selectedMessageIds.isNotEmpty() && !showDeleteSelectionDialog) {
-                selectedMessageIds = emptySet()
+            fun handleAppBack() {
+                when {
+                    showDeleteSelectionDialog -> showDeleteSelectionDialog = false
+                    selectedMessageIds.isNotEmpty() -> selectedMessageIds = emptySet()
+                    showSearch -> closeSearch()
+                    showSettings -> showSettings = false
+                    selectedAddress != null || composingNew -> {
+                        selectedAddress = null
+                        composingNew = false
+                        onClearPickedContact()
+                        requestRefresh()
+                    }
+                }
+            }
+
+            BackHandler(
+                enabled = showDeleteSelectionDialog || selectedMessageIds.isNotEmpty() || showSearch ||
+                    showSettings || selectedAddress != null || composingNew,
+            ) {
+                handleAppBack()
             }
 
             suspend fun checkForUpdates() {
@@ -588,17 +610,7 @@ private fun SmsApp(
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
                             } else if (showSettings || selectedAddress != null || composingNew) {
-                                TextButton(onClick = {
-                                    if (showSettings) {
-                                        showSettings = false
-                                    } else {
-                                        selectedMessageIds = emptySet()
-                                        selectedAddress = null
-                                        composingNew = false
-                                        onClearPickedContact()
-                                        requestRefresh()
-                                    }
-                                }) { Text("بازگشت") }
+                                TextButton(onClick = ::handleAppBack) { Text("بازگشت") }
                             }
                         },
                         actions = {
@@ -633,15 +645,17 @@ private fun SmsApp(
                 },
                 floatingActionButton = {
                     if (selectedAddress == null && !composingNew && !showSettings) {
-                        FloatingActionButton(
+                        ExtendedFloatingActionButton(
                             onClick = {
                                 closeSearch()
                                 onClearPickedContact()
                                 composingNew = true
                             },
-                            containerColor = MaterialTheme.colorScheme.primary,
+                            icon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                            text = { Text("پیام جدید", fontWeight = FontWeight.SemiBold) },
+                            containerColor = Color(0xFF5B52EB),
                             contentColor = Color.White,
-                        ) { Text("پیام جدید +", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        )
                     }
                 },
             ) { padding ->
@@ -775,13 +789,13 @@ private fun InboxScreen(
                 .fillMaxSize()
                 .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, Color(0xFF101014))))
                 .padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
             if (availableUpdate != null) {
                 item(key = "available-update") {
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                         shape = RoundedCornerShape(20.dp),
                     ) {
@@ -817,7 +831,7 @@ private fun InboxScreen(
                                 Icon(Icons.Filled.Close, contentDescription = "بستن جست‌وجو")
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester).padding(bottom = 10.dp),
                         shape = RoundedCornerShape(18.dp),
                     )
                 }
@@ -826,7 +840,7 @@ private fun InboxScreen(
             if (!isDefaultSmsApp) {
                 item(key = "default-sms-prompt") {
                     Card(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                         shape = RoundedCornerShape(24.dp),
                     ) {
@@ -846,7 +860,7 @@ private fun InboxScreen(
                 if (!hasContactsPermission) {
                     item(key = "contacts-permission-prompt") {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             shape = RoundedCornerShape(18.dp),
                         ) {
@@ -868,8 +882,24 @@ private fun InboxScreen(
                     filteredConversations.isEmpty() -> item(key = "no-conversations") {
                         EmptyMessage("هنوز گفتگویی ندارید. برای شروع، روی «پیام جدید +» بزنید.")
                     }
-                    else -> items(filteredConversations, key = { "conversation-${it.address}" }) { conversation ->
-                        ConversationCard(conversation = conversation, onClick = { onOpen(conversation.address) })
+                    else -> itemsIndexed(
+                        items = filteredConversations,
+                        key = { _, conversation -> "conversation-${conversation.address}" },
+                    ) { index, conversation ->
+                        Column {
+                            ConversationCard(
+                                conversation = conversation,
+                                isFirst = index == 0,
+                                isLast = index == filteredConversations.lastIndex,
+                                onClick = { onOpen(conversation.address) },
+                            )
+                            if (index < filteredConversations.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -921,19 +951,27 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun ConversationCard(conversation: Conversation, onClick: () -> Unit) {
-    Card(
+private fun ConversationCard(
+    conversation: Conversation,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(
+        topStart = if (isFirst) 20.dp else 0.dp,
+        topEnd = if (isFirst) 20.dp else 0.dp,
+        bottomEnd = if (isLast) 20.dp else 0.dp,
+        bottomStart = if (isLast) 20.dp else 0.dp,
+    )
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
             Box(
                 modifier = Modifier.size(48.dp).background(
                     Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
