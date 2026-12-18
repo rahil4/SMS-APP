@@ -98,6 +98,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1342,12 +1343,14 @@ private fun InboxScreen(
                                 ConversationGroupTab(
                                     label = "همه",
                                     selected = selectedConversationGroup == null,
+                                    background = tabBackground,
                                     onClick = { onSelectConversationGroup(null) },
                                 )
                                 conversationGroups.forEach { groupName ->
                                     ConversationGroupTab(
                                         label = groupName,
                                         selected = selectedConversationGroup == groupName,
+                                        background = tabBackground,
                                         onClick = { onSelectConversationGroup(groupName) },
                                     )
                                 }
@@ -1377,7 +1380,50 @@ private fun InboxScreen(
                         items = filteredConversations,
                         key = { _, conversation -> "conversation-${conversation.address}" },
                     ) { index, conversation ->
-                        Column {
+                        Column(
+                            modifier = if (!showArchived && !showTrash) {
+                                Modifier.drawWithContent {
+                                    drawContent()
+                                    val outline = Color(0xFF3B3C36)
+                                    val strokeWidth = 1.dp.toPx()
+                                    val left = strokeWidth / 2f
+                                    val right = size.width - strokeWidth / 2f
+                                    val bottomRadius = if (index == filteredConversations.lastIndex) 20.dp.toPx() else 0f
+                                    val sideBottom = size.height - bottomRadius
+                                    drawLine(outline, Offset(left, 0f), Offset(left, sideBottom), strokeWidth)
+                                    drawLine(outline, Offset(right, 0f), Offset(right, sideBottom), strokeWidth)
+                                    if (index == filteredConversations.lastIndex) {
+                                        val radius = bottomRadius
+                                        drawArc(
+                                            color = outline,
+                                            startAngle = 90f,
+                                            sweepAngle = 90f,
+                                            useCenter = false,
+                                            topLeft = Offset(left, size.height - radius * 2f),
+                                            size = Size(radius * 2f, radius * 2f),
+                                            style = Stroke(width = strokeWidth),
+                                        )
+                                        drawArc(
+                                            color = outline,
+                                            startAngle = 0f,
+                                            sweepAngle = 90f,
+                                            useCenter = false,
+                                            topLeft = Offset(right - radius * 2f, size.height - radius * 2f),
+                                            size = Size(radius * 2f, radius * 2f),
+                                            style = Stroke(width = strokeWidth),
+                                        )
+                                        drawLine(
+                                            outline,
+                                            Offset(left + radius, size.height - strokeWidth / 2f),
+                                            Offset(right - radius, size.height - strokeWidth / 2f),
+                                            strokeWidth,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ) {
                             ConversationCard(
                                 conversation = conversation,
                                 isFirst = index == 0 && (showArchived || showTrash),
@@ -1416,6 +1462,7 @@ private fun InboxScreen(
 private fun ConversationGroupTab(
     label: String,
     selected: Boolean,
+    background: Color,
     onClick: () -> Unit,
 ) {
     val outline = Color(0xFF4A4B44)
@@ -1426,6 +1473,11 @@ private fun ConversationGroupTab(
                     Modifier.drawBehind {
                         val strokeWidth = 1.dp.toPx()
                         val radius = 14.dp.toPx()
+                        drawRect(
+                            color = background,
+                            topLeft = Offset(0f, size.height - strokeWidth * 2f),
+                            size = Size(size.width, strokeWidth * 2f),
+                        )
                         val style = Stroke(width = strokeWidth)
                         drawArc(
                             color = outline,
@@ -1446,7 +1498,7 @@ private fun ConversationGroupTab(
                             style = style,
                         )
                         drawLine(outline, Offset(0f, radius), Offset(0f, size.height), strokeWidth)
-                        drawLine( outline, Offset(size.width, radius), Offset(size.width, size.height), strokeWidth)
+                        drawLine(outline, Offset(size.width, radius), Offset(size.width, size.height), strokeWidth)
                         drawLine(outline, Offset(radius, 0f), Offset(size.width - radius, 0f), strokeWidth)
                     }
                 } else {
