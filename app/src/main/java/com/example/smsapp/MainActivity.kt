@@ -412,7 +412,9 @@ private fun SmsApp(
             var showTrash by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
             var showPermanentDeleteDialog by remember { mutableStateOf(false) }
-            var pendingConversationAction by remember { mutableStateOf<String?>(null) }
+            var pendingConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
+            var selectedConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var searchQuery by rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
@@ -442,30 +444,47 @@ private fun SmsApp(
                 requestRefresh()
             }
 
-            fun moveConversationToTrash(address: String) {
-                SmsRepository.setConversationDeleted(context, address, deleted = true)
+            fun moveConversationsToTrash(addresses: Set<String>) {
+                addresses.forEach { SmsRepository.setConversationDeleted(context, it, deleted = true) }
                 TrashCleanupScheduler.schedule(context)
-                Toast.makeText(context, "گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG).show()
                 requestRefresh()
             }
 
-            fun restoreConversation(address: String) {
-                SmsRepository.setConversationDeleted(context, address, deleted = false)
+            fun moveConversationToTrash(address: String) = moveConversationsToTrash(setOf(address))
+
+            fun restoreConversationsToMain(addresses: Set<String>) {
+                addresses.forEach {
+                    SmsRepository.setConversationDeleted(context, it, deleted = false)
+                    SmsRepository.setConversationArchived(context, it, archived = false)
+                }
                 TrashCleanupScheduler.schedule(context)
-                Toast.makeText(context, "گفتگو بازیابی شد.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "${addresses.size} گفتگو به بخش اصلی بازگردانده شد.", Toast.LENGTH_SHORT).show()
                 requestRefresh()
             }
 
-            fun permanentlyDeleteConversation(address: String) {
+            fun restoreConversation(address: String) = restoreConversationsToMain(setOf(address))
+
+            fun archiveConversations(addresses: Set<String>, archived: Boolean) {
+                addresses.forEach { SmsRepository.setConversationArchived(context, it, archived) }
+                Toast.makeText(
+                    context,
+                    if (archived) "${addresses.size} گفتگو بایگانی شد." else "${addresses.size} گفتگو از بایگانی خارج شد.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                requestRefresh()
+            }
+
+            fun permanentlyDeleteConversations(addresses: Set<String>) {
                 scope.launch {
                     try {
                         val count = withContext(Dispatchers.IO) {
-                            SmsRepository.deleteConversationPermanently(context, address)
+                            addresses.sumOf { SmsRepository.deleteConversationPermanently(context, it) }
                         }
                         TrashCleanupScheduler.schedule(context)
                         Toast.makeText(
                             context,
-                            if (count > 0) "گفتگو برای همیشه حذف شد." else "گفتگویی برای حذف پیدا نشد.",
+                            if (count > 0) "${addresses.size} گفتگو برای همیشه حذف شد." else "گفتگویی برای حذف پیدا نشد.",
                             Toast.LENGTH_SHORT,
                         ).show()
                         requestRefresh()
@@ -475,6 +494,22 @@ private fun SmsApp(
                         Toast.makeText(context, "حذف گفتگو ناموفق بود.", Toast.LENGTH_SHORT).show()
                     }
                 }
+            }
+
+            fun permanentlyDeleteConversation(address: String) = permanentlyDeleteConversations(setOf(address))
+
+            fun toggleConversationSelection(address: String) {
+                selectedConversationAddresses = if (address in selectedConversationAddresses) {
+                    selectedConversationAddresses - address
+                } else {
+                    selectedConversationAddresses + address
+                }
+                if (selectedConversationAddresses.isEmpty()) isSelectingConversations = false
+            }
+
+            fun clearConversationSelection() {
+                selectedConversationAddresses = emptySet()
+                isSelectingConversations = false
             }
 
             fun toggleMessageSelection(messageId: Long) {
@@ -529,6 +564,7 @@ private fun SmsApp(
                     showConversationDeleteDialog -> showConversationDeleteDialog = false
                     showPermanentDeleteDialog -> showPermanentDeleteDialog = false
                     selectedMessageIds.isNotEmpty() -> selectedMessageIds = emptySet()
+                    isSelectingConversations -> clearConversationSelection()
                     showSearch -> closeSearch()
                     showSettings -> showSettings = false
                     selectedAddress != null || composingNew -> {
@@ -550,7 +586,7 @@ private fun SmsApp(
 
             BackHandler(
                 enabled = showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
-                    selectedMessageIds.isNotEmpty() || showSearch || showSettings || showArchived || showTrash ||
+                    selectedMessageIds.isNotEmpty() || isSelectingConversations || showSearch || showSettings || showArchived || showTrash ||
                     selectedAddress != null || composingNew,
             ) {
                 handleAppBack()
@@ -657,6 +693,7 @@ private fun SmsApp(
                         title = {
                             when {
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
+                                isSelectingConversations -> Text("${selectedConversationAddresses.size} گفتگو انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
@@ -704,7 +741,11 @@ private fun SmsApp(
                             }
                         },
                         navigationIcon = {
-                            if (selectedMessageIds.isNotEmpty()) {
+                            if (isSelectingConversations) {
+                                IconButton(onClick = ::clearConversationSelection) {
+                                    Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب گفتگوها")
+                                }
+                            } else if (selectedMessageIds.isNotEmpty()) {
                                 IconButton(onClick = { selectedMessageIds = emptySet() }) {
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
@@ -713,7 +754,44 @@ private fun SmsApp(
                             }
                         },
                         actions = {
-                            if (selectedMessageIds.isNotEmpty()) {
+                            if (isSelectingConversations) {
+                                val canAct = selectedConversationAddresses.isNotEmpty()
+                                if (showTrash) {
+                                    TextButton(
+                                        enabled = canAct,
+                                        onClick = {
+                                            restoreConversationsToMain(selectedConversationAddresses)
+                                            clearConversationSelection()
+                                        },
+                                    ) { Text("بازیابی") }
+                                    IconButton(
+                                        enabled = canAct,
+                                        onClick = {
+                                            pendingConversationAddresses = selectedConversationAddresses
+                                            showPermanentDeleteDialog = true
+                                        },
+                                    ) {
+                                        TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
+                                    }
+                                } else {
+                                    TextButton(
+                                        enabled = canAct,
+                                        onClick = {
+                                            archiveConversations(selectedConversationAddresses, archived = !showArchived)
+                                            clearConversationSelection()
+                                        },
+                                    ) { Text(if (showArchived) "بازگردانی" else "بایگانی") }
+                                    IconButton(
+                                        enabled = canAct,
+                                        onClick = {
+                                            pendingConversationAddresses = selectedConversationAddresses
+                                            showConversationDeleteDialog = true
+                                        },
+                                    ) {
+                                        TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
+                                    }
+                                }
+                            } else if (selectedMessageIds.isNotEmpty()) {
                                 TextButton(onClick = ::copySelectedMessages) {
                                     Text("کپی")
                                 }
@@ -759,7 +837,7 @@ private fun SmsApp(
                     )
                 },
                 floatingActionButton = {
-                    if (selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash) {
+                    if (selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash && !isSelectingConversations) {
                         FloatingActionButton(
                             onClick = {
                                 closeSearch()
@@ -838,17 +916,27 @@ private fun SmsApp(
                             onMoveToTrash = ::moveConversationToTrash,
                             onRestoreConversation = ::restoreConversation,
                             onRequestConversationDelete = { address ->
-                                pendingConversationAction = address
+                                pendingConversationAddresses = setOf(address)
                                 showConversationDeleteDialog = true
                             },
                             onRequestPermanentDelete = { address ->
-                                pendingConversationAction = address
+                                pendingConversationAddresses = setOf(address)
                                 showPermanentDeleteDialog = true
                             },
+                            onBeginSelection = { address ->
+                                selectedConversationAddresses = setOf(address)
+                                isSelectingConversations = true
+                            },
+                            selectedConversationAddresses = selectedConversationAddresses,
+                            isSelectingConversations = isSelectingConversations,
                             onOpen = { address ->
-                                selectedMessageIds = emptySet()
-                                closeSearch()
-                                selectedAddress = address
+                                if (isSelectingConversations) {
+                                    toggleConversationSelection(address)
+                                } else {
+                                    selectedMessageIds = emptySet()
+                                    closeSearch()
+                                    selectedAddress = address
+                                }
                             },
                             modifier = Modifier.fillMaxSize().padding(padding),
                         )
@@ -875,21 +963,22 @@ private fun SmsApp(
                 AlertDialog(
                     onDismissRequest = {
                         showConversationDeleteDialog = false
-                        pendingConversationAction = null
+                        pendingConversationAddresses = emptySet()
                     },
-                    title = { Text("انتقال گفتگو به سطل بازیافت؟") },
-                    text = { Text("گفتگو تا ۳۰ روز در سطل بازیافت می‌ماند و می‌توانید آن را بازیابی کنید.") },
+                    title = { Text("انتقال ${pendingConversationAddresses.size} گفتگو به سطل بازیافت؟") },
+                    text = { Text("گفتگوها تا ۳۰ روز در سطل بازیافت می‌مانند و می‌توانید آن‌ها را بازیابی کنید.") },
                     confirmButton = {
                         TextButton(onClick = {
                             showConversationDeleteDialog = false
-                            pendingConversationAction?.let(::moveConversationToTrash)
-                            pendingConversationAction = null
+                            moveConversationsToTrash(pendingConversationAddresses)
+                            pendingConversationAddresses = emptySet()
+                            clearConversationSelection()
                         }) { Text("انتقال به سطل بازیافت", color = MaterialTheme.colorScheme.error) }
                     },
                     dismissButton = {
                         TextButton(onClick = {
                             showConversationDeleteDialog = false
-                            pendingConversationAction = null
+                            pendingConversationAddresses = emptySet()
                         }) { Text("لغو") }
                     },
                 )
@@ -898,21 +987,22 @@ private fun SmsApp(
                 AlertDialog(
                     onDismissRequest = {
                         showPermanentDeleteDialog = false
-                        pendingConversationAction = null
+                        pendingConversationAddresses = emptySet()
                     },
-                    title = { Text("حذف دائمی گفتگو؟") },
+                    title = { Text("حذف دائمی ${pendingConversationAddresses.size} گفتگو؟") },
                     text = { Text("این گفتگو و پیامک‌های آن برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند.") },
                     confirmButton = {
                         TextButton(onClick = {
                             showPermanentDeleteDialog = false
-                            pendingConversationAction?.let(::permanentlyDeleteConversation)
-                            pendingConversationAction = null
+                            permanentlyDeleteConversations(pendingConversationAddresses)
+                            pendingConversationAddresses = emptySet()
+                            clearConversationSelection()
                         }) { Text("حذف دائمی", color = MaterialTheme.colorScheme.error) }
                     },
                     dismissButton = {
                         TextButton(onClick = {
                             showPermanentDeleteDialog = false
-                            pendingConversationAction = null
+                            pendingConversationAddresses = emptySet()
                         }) { Text("لغو") }
                     },
                 )
@@ -947,6 +1037,9 @@ private fun InboxScreen(
     onRestoreConversation: (String) -> Unit,
     onRequestConversationDelete: (String) -> Unit,
     onRequestPermanentDelete: (String) -> Unit,
+    onBeginSelection: (String) -> Unit,
+    selectedConversationAddresses: Set<String>,
+    isSelectingConversations: Boolean,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1101,9 +1194,16 @@ private fun InboxScreen(
                                 isLast = index == filteredConversations.lastIndex,
                                 isArchived = showArchived,
                                 isTrash = showTrash,
+                                isSelected = conversation.address in selectedConversationAddresses,
+                                isSelecting = isSelectingConversations,
+                                onBeginSelection = { onBeginSelection(conversation.address) },
                                 onArchive = { onArchiveConversation(conversation.address, !showArchived) },
                                 onMoveToTrash = { onMoveToTrash(conversation.address) },
                                 onRestore = { onRestoreConversation(conversation.address) },
+                                onRestoreToMain = {
+                                    if (showTrash) onRestoreConversation(conversation.address)
+                                    else onArchiveConversation(conversation.address, false)
+                                },
                                 onRequestDelete = { onRequestConversationDelete(conversation.address) },
                                 onRequestPermanentDelete = { onRequestPermanentDelete(conversation.address) },
                                 onClick = { onOpen(conversation.address) },
@@ -1192,9 +1292,13 @@ private fun ConversationCard(
     isLast: Boolean,
     isArchived: Boolean,
     isTrash: Boolean,
+    isSelected: Boolean,
+    isSelecting: Boolean,
+    onBeginSelection: () -> Unit,
     onArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
     onRestore: () -> Unit,
+    onRestoreToMain: () -> Unit,
     onRequestDelete: () -> Unit,
     onRequestPermanentDelete: () -> Unit,
     onClick: () -> Unit,
@@ -1236,7 +1340,9 @@ private fun ConversationCard(
                     .graphicsLayer { alpha = revealedProgress },
                 contentAlignment = Alignment.Center,
             ) {
-                if (drag < 0f) {
+                if (drag < 0f && (isArchived || isTrash)) {
+                    Text("↩", fontSize = 27.sp, color = Color(0xFFFFD54F))
+                } else if (drag < 0f) {
                     ArchiveGlyph(tint = Color(0xFFFFD54F), modifier = Modifier.size(25.dp))
                 } else {
                     TrashGlyph(tint = Color(0xFFFF6B6B), modifier = Modifier.size(25.dp))
@@ -1250,25 +1356,26 @@ private fun ConversationCard(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(MaterialTheme.colorScheme.surface, shape)
+                    .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
                     .then(
-                        if (isTrash) Modifier else Modifier.pointerInput(conversation.address, isArchived, revealWidth) {
+                        if (isSelecting) Modifier else Modifier.pointerInput(conversation.address, isArchived, isTrash, revealWidth) {
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { change, dragAmount ->
                                     val nextOffset = swipeOffset.value + dragAmount
-                                    val minOffset = if (isArchived) 0f else -revealWidth
+                                    val maxOffset = if (isTrash) 0f else revealWidth
                                     change.consume()
                                     scope.launch {
-                                        swipeOffset.snapTo(nextOffset.coerceIn(minOffset, revealWidth))
+                                        swipeOffset.snapTo(nextOffset.coerceIn(-revealWidth, maxOffset))
                                     }
                                 },
                                 onDragEnd = {
                                     scope.launch {
                                         when {
-                                            swipeOffset.value <= -revealWidth && !isArchived -> {
+                                            swipeOffset.value <= -revealWidth -> {
                                                 swipeOffset.animateTo(-revealWidth, tween(160))
-                                                onArchive()
+                                                if (isArchived || isTrash) onRestoreToMain() else onArchive()
                                             }
-                                            swipeOffset.value >= revealWidth -> {
+                                            swipeOffset.value >= revealWidth && !isTrash -> {
                                                 swipeOffset.animateTo(revealWidth, tween(160))
                                                 onMoveToTrash()
                                             }
@@ -1284,7 +1391,7 @@ private fun ConversationCard(
                     )
                     .combinedClickable(
                         onClick = onClick,
-                        onLongClick = { menuExpanded = true },
+                        onLongClick = { if (!isSelecting) menuExpanded = true },
                     )
                     .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1296,7 +1403,12 @@ private fun ConversationCard(
                     ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text((conversation.displayName ?: conversation.address).take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text(
+                        if (isSelected) "✓" else (conversation.displayName ?: conversation.address).take(1),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -1353,6 +1465,11 @@ private fun ConversationCard(
                     onClick = { menuExpanded = false; onRequestDelete() },
                 )
             }
+            DropdownMenuItem(
+                text = { Text("انتخاب گفتگو برای عملیات گروهی") },
+                leadingIcon = { Text("✓", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp) },
+                onClick = { menuExpanded = false; onBeginSelection() },
+            )
         }
     }
 }
