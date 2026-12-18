@@ -1,0 +1,131 @@
+package com.example.smsapp
+
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.provider.BaseColumns
+import android.provider.Telephony
+import android.telephony.SmsManager
+import java.util.LinkedHashMap
+
+internal data class SmsItem(
+    val id: Long,
+    val address: String,
+    val body: String,
+    val date: Long,
+    val type: Int,
+) {
+    val isOutgoing: Boolean
+        get() = type == Telephony.Sms.MESSAGE_TYPE_SENT || type == Telephony.Sms.MESSAGE_TYPE_OUTBOX
+}
+
+internal data class Conversation(
+    val address: String,
+    val lastMessage: String,
+    val date: Long,
+)
+
+internal object SmsRepository {
+    private val projection = arrayOf(
+        BaseColumns._ID,
+        Telephony.Sms.ADDRESS,
+        Telephony.Sms.BODY,
+        Telephony.Sms.DATE,
+        Telephony.Sms.TYPE,
+    )
+
+    fun loadConversations(context: Context): List<Conversation> {
+        val latestByAddress = LinkedHashMap<String, Conversation>()
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${Telephony.Sms.DATE} DESC",
+        )?.use { cursor ->
+            var rows = 0
+            while (cursor.moveToNext() && rows++ < 600) {
+                val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: "شمارهٔ ناشناس"
+                if (!latestByAddress.containsKey(address)) {
+                    latestByAddress[address] = Conversation(
+                        address = address,
+                        lastMessage = cursor.getString(2).orEmpty(),
+                        date = cursor.getLong(3),
+                    )
+                }
+            }
+        }
+        return latestByAddress.values.toList()
+    }
+
+    fun loadThread(context: Context, address: String): List<SmsItem> {
+        val items = mutableListOf<SmsItem>()
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            projection,
+            "${Telephony.Sms.ADDRESS} = ?",
+            arrayOf(address),
+            "${Telephony.Sms.DATE} DESC",
+        )?.use { cursor ->
+            var rows = 0
+            while (cursor.moveToNext() && rows++ < 250) {
+                items += SmsItem(
+                    id = cursor.getLong(0),
+                    address = cursor.getString(1).orEmpty(),
+                    body = cursor.getString(2).orEmpty(),
+                    date = cursor.getLong(3),
+                    type = cursor.getInt(4),
+                )
+            }
+        }
+        return items.asReversed()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun send(context: Context, address: String, body: String) {
+        require(address.isNotBlank()) { "شمارهٔ گیرنده را وارد کنید." }
+        require(body.isNotBlank()) { "متن پیام خالی است." }
+
+        val smsManager = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
+        } else {
+            @Suppress("DEPRECATION")
+            SmsManager.getDefault()
+        }
+        val parts = smsManager.divideMessage(body)
+        val sentIntents = ArrayList<PendingIntent>(parts.size)
+        val deliveryIntents = ArrayList<PendingIntent>(parts.size)
+        parts.indices.forEach { index ->
+            val suffix = "${System.currentTimeMillis()}_$index"
+            val sentIntent = Intent(context, SmsStatusReceiver::class.java)
+                .setAction("${context.packageName}.SMS_SENT.$suffix")
+            val deliveryIntent = Intent(context, SmsStatusReceiver::class.java)
+                .setAction("${context.packageName}.SMS_DELIVERED.$suffix")
+            sentIntents += PendingIntent.getBroadcast(
+                context, suffix.hashCode(), sentIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            deliveryIntents += PendingIntent.getBroadcast(
+                context, (suffix + "d").hashCode(), deliveryIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        if (parts.size == 1) {
+            smsManager.sendTextMessage(address, null, body, sentIntents.first(), deliveryIntents.first())
+        } else {
+            smsManager.sendMultipartTextMessage(address, null, parts, sentIntents, deliveryIntents)
+        }
+
+        val values = ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, address)
+            put(Telephony.Sms.BODY, body)
+            put(Telephony.Sms.DATE, System.currentTimeMillis())
+            put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
+            put(Telephony.Sms.READ, 1)
+        }
+        context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+    }
+}
