@@ -126,6 +126,11 @@ internal object SmsRepository {
             put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
             put(Telephony.Sms.READ, 1)
         }
-        context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+        try {
+            context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+        } catch (_: SecurityException) {
+            // SmsManager may send even if provider writes are unavailable; only the default
+            // SMS app is allowed to persist messages in the system SMS database.
+        }
     }
 }

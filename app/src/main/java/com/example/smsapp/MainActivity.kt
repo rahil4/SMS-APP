@@ -180,12 +180,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendMessage(address: String, body: String) {
-        // Role can change while this Activity is alive; always query Android again before sending.
+        // Sending through SmsManager is controlled by SEND_SMS. The SMS role is needed for
+        // inbox/provider management, not for dispatching an SMS, so do not block on stale role state.
         updateDefaultRole()
-        if (!isDefaultSmsApp) {
-            toast("برای ارسال پیامک، ابتدا این برنامه را برنامهٔ پیامک پیش‌فرض کنید.")
-            return
-        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             pendingSms = address to body
             sendPermissionLauncher.launch(Manifest.permission.SEND_SMS)
