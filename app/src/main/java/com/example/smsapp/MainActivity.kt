@@ -1217,47 +1217,6 @@ private fun InboxScreen(
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
-            if (!showArchived && !showTrash) {
-                item(key = "conversation-group-tabs") {
-                    val tabBackground = Color(0xFF1B1C17)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 10.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(tabBackground)
-                            .border(1.dp, Color(0xFF3B3C36), RoundedCornerShape(22.dp))
-                            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 0.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ConversationGroupTab(
-                                label = "همه",
-                                selected = selectedConversationGroup == null,
-                                onClick = { onSelectConversationGroup(null) },
-                            )
-                            conversationGroups.forEach { groupName ->
-                                ConversationGroupTab(
-                                    label = groupName,
-                                    selected = selectedConversationGroup == groupName,
-                                    onClick = { onSelectConversationGroup(groupName) },
-                                )
-                            }
-                        }
-                        TextButton(
-                            onClick = onCreateConversationGroup,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        ) { Text("+", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-            }
-
             if (availableUpdate != null) {
                 item(key = "available-update") {
                     Card(
@@ -1357,6 +1316,49 @@ private fun InboxScreen(
                         }
                     }
                 }
+                if (!showArchived && !showTrash) {
+                    item(key = "conversation-group-tabs") {
+                        val tabBackground = Color(0xFF1B1C17)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 0.dp, bottomStart = 0.dp))
+                                .background(tabBackground)
+                                .border(
+                                    1.dp,
+                                    Color(0xFF3B3C36),
+                                    RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 0.dp, bottomStart = 0.dp),
+                                )
+                                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 0.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ConversationGroupTab(
+                                    label = "همه",
+                                    selected = selectedConversationGroup == null,
+                                    onClick = { onSelectConversationGroup(null) },
+                                )
+                                conversationGroups.forEach { groupName ->
+                                    ConversationGroupTab(
+                                        label = groupName,
+                                        selected = selectedConversationGroup == groupName,
+                                        onClick = { onSelectConversationGroup(groupName) },
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = onCreateConversationGroup,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) { Text("+", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                }
                 when {
                     loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
                     filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
@@ -1378,7 +1380,7 @@ private fun InboxScreen(
                         Column {
                             ConversationCard(
                                 conversation = conversation,
-                                isFirst = index == 0,
+                                isFirst = index == 0 && (showArchived || showTrash),
                                 isLast = index == filteredConversations.lastIndex,
                                 isArchived = showArchived,
                                 isTrash = showTrash,
