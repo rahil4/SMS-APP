@@ -67,8 +67,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -81,7 +79,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -427,7 +424,6 @@ private fun SmsApp(
             var conversationGroups by remember { mutableStateOf(ConversationGroupsRepository.loadGroups(context)) }
             var conversationGroupAssignments by remember { mutableStateOf(ConversationGroupsRepository.loadAssignments(context)) }
             var selectedConversationGroup by rememberSaveable { mutableStateOf<String?>(null) }
-            var selectedInboxCategory by rememberSaveable { mutableStateOf("all") }
             var showCreateGroupDialog by remember { mutableStateOf(false) }
             var showAssignGroupDialog by remember { mutableStateOf(false) }
             var newConversationGroupName by remember { mutableStateOf("") }
@@ -909,76 +905,6 @@ private fun SmsApp(
                         ),
                     )
                 },
-                bottomBar = {
-                    if (selectedAddress == null && !composingNew && !isSelectingConversations) {
-                        NavigationBar(
-                            containerColor = Color(0xFF151519),
-                            tonalElevation = 0.dp,
-                        ) {
-                            NavigationBarItem(
-                                selected = !showSettings && !showArchived && !showTrash && selectedInboxCategory == "all",
-                                onClick = {
-                                    showSettings = false
-                                    showArchived = false
-                                    showTrash = false
-                                    selectedInboxCategory = "all"
-                                    selectedConversationGroup = null
-                                    closeSearch()
-                                    requestRefresh()
-                                },
-                                icon = {
-                                    CategoryGlyph("messages", if (!showSettings && !showArchived && !showTrash && selectedInboxCategory == "all") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                label = { Text("پیام‌ها") },
-                            )
-                            NavigationBarItem(
-                                selected = !showSettings && !showArchived && !showTrash && selectedInboxCategory == "contacts",
-                                onClick = {
-                                    showSettings = false
-                                    showArchived = false
-                                    showTrash = false
-                                    selectedInboxCategory = "contacts"
-                                    selectedConversationGroup = null
-                                    closeSearch()
-                                    requestRefresh()
-                                },
-                                icon = {
-                                    CategoryGlyph("contacts", if (!showSettings && !showArchived && !showTrash && selectedInboxCategory == "contacts") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                label = { Text("مخاطبین") },
-                            )
-                            NavigationBarItem(
-                                selected = !showSettings && showArchived,
-                                onClick = {
-                                    showSettings = false
-                                    showArchived = !showArchived
-                                    showTrash = false
-                                    selectedInboxCategory = "all"
-                                    selectedConversationGroup = null
-                                    closeSearch()
-                                    requestRefresh()
-                                },
-                                icon = {
-                                    CategoryGlyph("history", if (!showSettings && showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                label = { Text("تاریخچه") },
-                            )
-                            NavigationBarItem(
-                                selected = showSettings,
-                                onClick = {
-                                    closeSearch()
-                                    showArchived = false
-                                    showTrash = false
-                                    showSettings = !showSettings
-                                },
-                                icon = {
-                                    CategoryGlyph("more", if (showSettings) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                label = { Text("بیشتر") },
-                            )
-                        }
-                    }
-                },
                 floatingActionButton = {
                     if (selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash && !isSelectingConversations) {
                         FloatingActionButton(
@@ -1053,8 +979,6 @@ private fun SmsApp(
                             conversationGroupAssignments = conversationGroupAssignments,
                             selectedConversationGroup = selectedConversationGroup,
                             onSelectConversationGroup = { selectedConversationGroup = it },
-                            selectedInboxCategory = selectedInboxCategory,
-                            onSelectInboxCategory = { selectedInboxCategory = it },
                             onCreateConversationGroup = {
                                 assignNewGroupAfterCreation = false
                                 newConversationGroupName = ""
@@ -1275,8 +1199,6 @@ private fun InboxScreen(
     conversationGroupAssignments: Map<String, String>,
     selectedConversationGroup: String?,
     onSelectConversationGroup: (String?) -> Unit,
-    selectedInboxCategory: String,
-    onSelectInboxCategory: (String) -> Unit,
     onCreateConversationGroup: () -> Unit,
     onRenameConversationGroup: (String, String) -> Boolean,
     onDeleteConversationGroup: (String) -> Boolean,
@@ -1313,22 +1235,14 @@ private fun InboxScreen(
         searchQuery,
         conversationGroupAssignments,
         selectedConversationGroup,
-        selectedInboxCategory,
         showArchived,
         showTrash,
     ) {
         val query = searchQuery.trim()
         conversations.filter { conversation ->
-            val matchesCategory = showArchived || showTrash || when (selectedInboxCategory) {
-                "contacts" -> !conversation.displayName.isNullOrBlank()
-                "groups" -> if (selectedConversationGroup == null) {
-                    conversationGroupAssignments.containsKey(conversation.address)
-                } else {
-                    conversationGroupAssignments[conversation.address] == selectedConversationGroup
-                }
-                else -> true
-            }
-            matchesCategory && (
+            val matchesGroup = showArchived || showTrash || selectedConversationGroup == null ||
+                conversationGroupAssignments[conversation.address] == selectedConversationGroup
+            matchesGroup && (
                 conversation.address.contains(query, ignoreCase = true) ||
                     conversation.displayName.orEmpty().contains(query, ignoreCase = true) ||
                     conversation.lastMessage.contains(query, ignoreCase = true)
@@ -1386,7 +1300,7 @@ private fun InboxScreen(
                 }
             }
 
-            item(key = "conversation-search") {
+            if (showSearch) item(key = "conversation-search") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchQueryChange,
@@ -1457,14 +1371,6 @@ private fun InboxScreen(
                     }
                 }
                 if (!showArchived && !showTrash) {
-                    item(key = "inbox-category-tabs") {
-                        InboxCategoryTabs(
-                            selectedCategory = selectedInboxCategory,
-                            onSelectCategory = onSelectInboxCategory,
-                        )
-                    }
-                }
-                if (!showArchived && !showTrash && selectedInboxCategory == "groups") {
                     item(key = "conversation-group-tabs") {
                         val panelShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 0.dp, bottomStart = 0.dp)
                         Row(
@@ -1564,8 +1470,7 @@ private fun InboxScreen(
                             when {
                                 showTrash -> "سطل بازیافت خالی است."
                                 showArchived -> "گفتگوی بایگانی‌شده‌ای ندارید."
-                                selectedInboxCategory == "contacts" -> "گفتگویی از مخاطبان ذخیره‌شده پیدا نشد."
-                                selectedInboxCategory == "groups" -> "در این گروه گفتگویی وجود ندارد."
+                                selectedConversationGroup != null -> "در این گروه گفتگویی وجود ندارد."
                                 else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
                             },
                         )
@@ -1575,7 +1480,7 @@ private fun InboxScreen(
                         key = { _, conversation -> "conversation-${conversation.address}" },
                     ) { index, conversation ->
                         Column(
-                            modifier = if (!showArchived && !showTrash && selectedInboxCategory == "groups") {
+                            modifier = if (!showArchived && !showTrash) {
                                 Modifier.drawWithContent {
                                     drawContent()
                                     val outline = Color(0xFF34343B)
@@ -1620,7 +1525,7 @@ private fun InboxScreen(
                         ) {
                             ConversationCard(
                                 conversation = conversation,
-                                isFirst = index == 0 && (showArchived || showTrash || selectedInboxCategory != "groups"),
+                                isFirst = index == 0 && (showArchived || showTrash),
                                 isLast = index == filteredConversations.lastIndex,
                                 isArchived = showArchived,
                                 isTrash = showTrash,
@@ -1687,144 +1592,6 @@ private fun InboxScreen(
             dismissButton = {
                 TextButton(onClick = { deletingGroupName = null }) { Text("لغو") }
             },
-        )
-    }
-}
-
-@Composable
-private fun CategoryGlyph(
-    kind: String,
-    tint: Color,
-    modifier: Modifier = Modifier.size(24.dp),
-) {
-    Canvas(modifier) {
-        val unit = size.minDimension
-        val stroke = unit * 0.085f
-        val centerX = size.width / 2f
-        val centerY = size.height / 2f
-        when (kind) {
-            "contacts", "groups" -> {
-                val isGroup = kind == "groups"
-                val headRadius = if (isGroup) unit * 0.105f else unit * 0.14f
-                val headY = if (isGroup) size.height * 0.30f else size.height * 0.30f
-                val headCenters = if (isGroup) {
-                    listOf(Offset(size.width * 0.28f, headY + unit * 0.03f), Offset(centerX, headY - unit * 0.02f), Offset(size.width * 0.72f, headY + unit * 0.03f))
-                } else {
-                    listOf(Offset(centerX, headY))
-                }
-                headCenters.forEach { drawCircle(tint, headRadius, it) }
-                if (isGroup) {
-                    drawArc(tint, 185f, 170f, false, Offset(size.width * 0.08f, size.height * 0.47f), Size(size.width * 0.48f, size.height * 0.42f), style = Stroke(stroke))
-                    drawArc(tint, 175f, 170f, false, Offset(size.width * 0.44f, size.height * 0.47f), Size(size.width * 0.48f, size.height * 0.42f), style = Stroke(stroke))
-                } else {
-                    drawArc(tint, 180f, 180f, false, Offset(size.width * 0.18f, size.height * 0.43f), Size(size.width * 0.64f, size.height * 0.48f), style = Stroke(stroke))
-                }
-            }
-            "history" -> {
-                drawCircle(tint, radius = unit * 0.39f, center = Offset(centerX, centerY), style = Stroke(stroke))
-                drawLine(tint, Offset(centerX, centerY), Offset(centerX, size.height * 0.27f), stroke, StrokeCap.Round)
-                drawLine(tint, Offset(centerX, centerY), Offset(size.width * 0.70f, size.height * 0.58f), stroke, StrokeCap.Round)
-            }
-            "more" -> {
-                val radius = unit * 0.075f
-                for (row in 0..2) for (column in 0..2) {
-                    drawCircle(
-                        tint,
-                        radius,
-                        Offset(size.width * (0.24f + column * 0.26f), size.height * (0.24f + row * 0.26f)),
-                    )
-                }
-            }
-            else -> {
-                drawRoundRect(
-                    tint,
-                    topLeft = Offset(size.width * 0.12f, size.height * 0.15f),
-                    size = Size(size.width * 0.76f, size.height * 0.62f),
-                    style = Stroke(stroke),
-                )
-                drawLine(tint, Offset(size.width * 0.28f, size.height * 0.88f), Offset(size.width * 0.43f, size.height * 0.75f), stroke, StrokeCap.Round)
-                drawCircle(tint, stroke * 0.65f, Offset(size.width * 0.38f, size.height * 0.46f))
-                drawCircle(tint, stroke * 0.65f, Offset(centerX, size.height * 0.46f))
-                drawCircle(tint, stroke * 0.65f, Offset(size.width * 0.62f, size.height * 0.46f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun InboxCategoryTabs(
-    selectedCategory: String,
-    onSelectCategory: (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InboxCategoryTabItem(
-            label = "همه",
-            icon = "home",
-            selected = selectedCategory == "all",
-            onClick = { onSelectCategory("all") },
-            modifier = Modifier.weight(1f),
-        )
-        InboxCategoryTabItem(
-            label = "مخاطبین",
-            icon = "contacts",
-            selected = selectedCategory == "contacts",
-            onClick = { onSelectCategory("contacts") },
-            modifier = Modifier.weight(1f),
-        )
-        InboxCategoryTabItem(
-            label = "گروه‌ها",
-            icon = "groups",
-            selected = selectedCategory == "groups",
-            onClick = { onSelectCategory("groups") },
-            modifier = Modifier.weight(1f),
-        )
-    }
-    HorizontalDivider(color = Color(0xFF303038))
-}
-
-@Composable
-private fun InboxCategoryTabItem(
-    label: String,
-    icon: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.clickable(onClick = onClick)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            val iconTint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            if (icon == "home") {
-                Icon(
-                    imageVector = Icons.Filled.Home,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = iconTint,
-                )
-            } else {
-                CategoryGlyph(icon, iconTint)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = label,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 15.sp,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
         )
     }
 }
