@@ -364,19 +364,19 @@ class MainActivity : ComponentActivity() {
 }
 
 private val AppColors = darkColorScheme(
-    primary = Color(0xFF8B82FF),
+    primary = Color(0xFF9B8CFF),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF322F70),
-    onPrimaryContainer = Color(0xFFE8E6FF),
-    secondary = Color(0xFFA78BFA),
+    primaryContainer = Color(0xFF37316F),
+    onPrimaryContainer = Color(0xFFEAE6FF),
+    secondary = Color(0xFFB49AFF),
     onSecondary = Color(0xFF19112E),
-    background = Color(0xFF09090B),
-    onBackground = Color(0xFFF4F4F5),
-    surface = Color(0xFF18181B),
-    onSurface = Color(0xFFF4F4F5),
-    surfaceVariant = Color(0xFF27272A),
-    onSurfaceVariant = Color(0xFFA1A1AA),
-    outline = Color(0xFF3F3F46),
+    background = Color(0xFF101014),
+    onBackground = Color(0xFFF6F4FA),
+    surface = Color(0xFF1A1A20),
+    onSurface = Color(0xFFF6F4FA),
+    surfaceVariant = Color(0xFF272630),
+    onSurfaceVariant = Color(0xFFB0AEB9),
+    outline = Color(0xFF3B3945),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -759,22 +759,22 @@ private fun SmsApp(
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
-                                selectedAddress == null && !composingNew -> Text("پیام‌ها", fontWeight = FontWeight.Bold)
+                                selectedAddress == null && !composingNew -> Text(
+                                    "پیام‌ها",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
                                 selectedAddress != null || composingNew -> Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .background(
-                                                Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))),
-                                                CircleShape,
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("✦", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    val avatarAddress = selectedAddress ?: pickedContact?.first.orEmpty()
+                                    val avatarName = if (selectedAddress != null) {
+                                        threadContactName
+                                    } else {
+                                        pickedContact?.second ?: "پیام جدید"
                                     }
+                                    ContactAvatar(avatarName, avatarAddress, Modifier.size(40.dp))
                                     Column {
                                         Text(
                                             if (selectedAddress != null) threadContactName ?: selectedAddress!!
@@ -898,10 +898,10 @@ private fun SmsApp(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             titleContentColor = MaterialTheme.colorScheme.onBackground,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.primary,
                         ),
                     )
                 },
@@ -1258,7 +1258,7 @@ private fun InboxScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, Color(0xFF101014))))
+                .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
@@ -1685,6 +1685,53 @@ private fun SettingsScreen(
     }
 }
 
+@Composable
+private fun ContactAvatar(
+    displayName: String?,
+    address: String,
+    modifier: Modifier = Modifier.size(56.dp),
+    selected: Boolean = false,
+) {
+    val palette = remember(address) { avatarPalette(address) }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Brush.linearGradient(palette))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (selected) "✓" else avatarInitials(displayName, address),
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 19.sp,
+        )
+    }
+}
+
+private fun avatarPalette(address: String): List<Color> {
+    val palettes = listOf(
+        listOf(Color(0xFF6555D8), Color(0xFF9B72F2)),
+        listOf(Color(0xFF1878C8), Color(0xFF36A6E8)),
+        listOf(Color(0xFF008A78), Color(0xFF36B68F)),
+        listOf(Color(0xFFC56D20), Color(0xFFE7A33B)),
+        listOf(Color(0xFFC34C6D), Color(0xFFEA7891)),
+        listOf(Color(0xFF4B7E3B), Color(0xFF8CAF4C)),
+        listOf(Color(0xFF5365B8), Color(0xFF798AF0)),
+        listOf(Color(0xFF9A4DAA), Color(0xFFD06EC2)),
+    )
+    return palettes[(address.hashCode() and Int.MAX_VALUE) % palettes.size]
+}
+
+private fun avatarInitials(displayName: String?, address: String): String {
+    val name = displayName?.trim().orEmpty()
+    if (name.isNotEmpty()) {
+        val words = name.split(Regex("\\s+")).filter(String::isNotBlank)
+        return words.take(2).joinToString("") { it.take(1) }.uppercase()
+    }
+    return address.filter(Char::isDigit).takeLast(2).ifBlank { address.take(1) }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationCard(
@@ -1710,15 +1757,6 @@ private fun ConversationCard(
         bottomEnd = if (isLast) 20.dp else 0.dp,
         bottomStart = if (isLast) 20.dp else 0.dp,
     )
-    val avatarBrush = remember(conversation.address) {
-        val palette = when ((conversation.address.hashCode() and Int.MAX_VALUE) % 4) {
-            0 -> listOf(Color(0xFF6849E8), Color(0xFF8B5CF6))
-            1 -> listOf(Color(0xFF1479DB), Color(0xFF2797F5))
-            2 -> listOf(Color(0xFF079A70), Color(0xFF13B981))
-            else -> listOf(Color(0xFF5B52EB), Color(0xFF7C69F5))
-        }
-        Brush.linearGradient(palette)
-    }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val swipeOffset = remember(conversation.address) { Animatable(0f) }
@@ -1806,17 +1844,12 @@ private fun ConversationCard(
                     .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.size(56.dp).background(avatarBrush, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (isSelected) "✓" else (conversation.displayName ?: conversation.address).take(1),
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                    )
-                }
+                ContactAvatar(
+                    displayName = conversation.displayName,
+                    address = conversation.address,
+                    modifier = Modifier.size(56.dp),
+                    selected = isSelected,
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     val conversationTitle = conversation.displayName ?: conversation.address
@@ -1832,20 +1865,21 @@ private fun ConversationCard(
                         },
                         textAlign = if (conversation.displayName == null) TextAlign.End else TextAlign.Start,
                     )
-                    if (conversation.displayName != null) {
-                        Text(
-                            conversation.address,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                        )
-                    }
                     Spacer(Modifier.height(4.dp))
-                    Text(conversation.lastMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        conversation.lastMessage,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    formatConversationTime(conversation.date),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -2124,6 +2158,16 @@ private fun EmptyMessage(message: String) {
     Box(Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) {
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+private fun formatConversationTime(timestamp: Long): String {
+    val messageDate = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }
+    val today = java.util.Calendar.getInstance()
+    val isToday = messageDate.get(java.util.Calendar.ERA) == today.get(java.util.Calendar.ERA) &&
+        messageDate.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) &&
+        messageDate.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
+    return if (isToday) formatTime(timestamp)
+    else DateFormat.getDateInstance(DateFormat.SHORT).format(Date(timestamp))
 }
 
 private fun formatTime(timestamp: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timestamp))
