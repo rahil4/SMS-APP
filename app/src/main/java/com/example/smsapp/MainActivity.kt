@@ -1,16 +1,21 @@
 package com.example.smsapp
 
 import android.Manifest
-import android.app.Activity
 import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.GroupMembership as GroupMembershipContract
+import android.provider.ContactsContract.CommonDataKinds.Phone as PhoneContract
+import android.provider.ContactsContract.Data as ContactsDataContract
+import android.provider.ContactsContract.Groups as ContactsGroupsContract
 import android.provider.Settings
 import android.provider.Telephony
 import android.widget.Toast
@@ -20,6 +25,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -92,6 +98,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -109,6 +116,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -173,24 +182,6 @@ class MainActivity : ComponentActivity() {
         refreshToken++
     }
 
-    private val contactPickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        val uri = result.data?.data ?: return@registerForActivityResult
-        contentResolver.query(
-            uri,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val number = cursor.getString(0)?.trim().orEmpty()
-                val name = cursor.getString(1)?.trim()?.takeIf(String::isNotBlank)
-                if (number.isNotBlank()) pickedContact = number to name
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updateDefaultRole()
@@ -205,7 +196,7 @@ class MainActivity : ComponentActivity() {
                 pickedContact = pickedContact,
                 onRequestDefault = ::requestDefaultSmsApp,
                 onRequestContactsPermission = ::requestContactsPermission,
-                onPickContact = ::pickContact,
+                onSetPickedContact = { pickedContact = it },
                 onClearPickedContact = { pickedContact = null },
                 onSendMessage = ::sendMessage,
                 onInstallDownloadedUpdate = ::installDownloadedUpdate,
@@ -318,16 +309,6 @@ class MainActivity : ComponentActivity() {
         contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
     }
 
-    private fun pickContact() {
-        try {
-            contactPickerLauncher.launch(
-                Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
-            )
-        } catch (_: Exception) {
-            toast("فهرست مخاطبین در این دستگاه در دسترس نیست.")
-        }
-    }
-
     private fun sendMessage(address: String, body: String) {
         // SmsManager's carrier-aware segmentation may query SIM group information (GID1),
         // which Android protects with READ_PHONE_STATE on some devices.
@@ -390,7 +371,7 @@ private fun SmsApp(
     pickedContact: Pair<String, String?>?,
     onRequestDefault: () -> Unit,
     onRequestContactsPermission: () -> Unit,
-    onPickContact: () -> Unit,
+    onSetPickedContact: (Pair<String, String?>) -> Unit,
     onClearPickedContact: () -> Unit,
     onSendMessage: (String, String) -> Unit,
     onInstallDownloadedUpdate: (File) -> Unit,
@@ -402,6 +383,10 @@ private fun SmsApp(
             val keyboardController = LocalSoftwareKeyboardController.current
             var selectedAddress by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
             var composingNew by rememberSaveable { mutableStateOf(false) }
+            var showRecipientPicker by rememberSaveable { mutableStateOf(false) }
+            var recipientPickerTab by rememberSaveable { mutableIntStateOf(1) }
+            var recipientSearch by rememberSaveable { mutableStateOf("") }
+            var selectedContactGroupId by rememberSaveable { mutableStateOf<String?>(null) }
             var newMessageDraftId by rememberSaveable { mutableIntStateOf(0) }
             var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
             var thread by remember { mutableStateOf(emptyList<SmsItem>()) }
@@ -615,6 +600,12 @@ private fun SmsApp(
 
             fun handleAppBack() {
                 when {
+                    showRecipientPicker -> {
+                        keyboardController?.hide()
+                        showRecipientPicker = false
+                        recipientSearch = ""
+                        selectedContactGroupId = null
+                    }
                     showDeleteSelectionDialog -> showDeleteSelectionDialog = false
                     showConversationDeleteDialog -> showConversationDeleteDialog = false
                     showPermanentDeleteDialog -> showPermanentDeleteDialog = false
@@ -651,7 +642,7 @@ private fun SmsApp(
             BackHandler(
                 enabled = showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
                     showCreateGroupDialog || showAssignGroupDialog || selectedMessageIds.isNotEmpty() ||
-                    isSelectingConversations || showSearch || showSettings || showArchived || showTrash ||
+                    isSelectingConversations || showSearch || showRecipientPicker || showSettings || showArchived || showTrash ||
                     selectedAddress != null || composingNew,
             ) {
                 handleAppBack()
@@ -758,6 +749,7 @@ private fun SmsApp(
                         TopAppBar(
                         title = {
                             when {
+                                showRecipientPicker -> Text("انتخاب گیرندگان", fontSize = 25.sp, fontWeight = FontWeight.Normal)
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 isSelectingConversations -> Text("${selectedConversationAddresses.size} گفتگو انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
@@ -808,7 +800,9 @@ private fun SmsApp(
                             }
                         },
                         navigationIcon = {
-                            if (isSelectingConversations) {
+                            if (showRecipientPicker) {
+                                Spacer(Modifier.width(1.dp))
+                            } else if (isSelectingConversations) {
                                 IconButton(onClick = ::clearConversationSelection) {
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب گفتگوها")
                                 }
@@ -821,7 +815,16 @@ private fun SmsApp(
                             }
                         },
                         actions = {
-                            if (isSelectingConversations) {
+                            if (showRecipientPicker) {
+                                IconButton(onClick = {
+                                    keyboardController?.hide()
+                                    showRecipientPicker = false
+                                    recipientSearch = ""
+                                    selectedContactGroupId = null
+                                }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "بستن انتخاب مخاطب")
+                                }
+                            } else if (isSelectingConversations) {
                                 val canAct = selectedConversationAddresses.isNotEmpty()
                                 TextButton(
                                     enabled = canAct,
@@ -950,6 +953,27 @@ private fun SmsApp(
                 },
             ) { padding ->
                 when {
+                    showRecipientPicker -> {
+                        RecipientPickerScreen(
+                            hasContactsPermission = hasContactsPermission,
+                            refreshToken = refreshToken,
+                            selectedTab = recipientPickerTab,
+                            onTabSelected = { recipientPickerTab = it },
+                            query = recipientSearch,
+                            onQueryChange = { recipientSearch = it },
+                            selectedGroupId = selectedContactGroupId,
+                            onGroupSelected = { selectedContactGroupId = it },
+                            onRequestContactsPermission = onRequestContactsPermission,
+                            onSelectContact = { contact ->
+                                keyboardController?.hide()
+                                onSetPickedContact(contact.number to contact.name)
+                                showRecipientPicker = false
+                                recipientSearch = ""
+                                selectedContactGroupId = null
+                            },
+                            modifier = Modifier.fillMaxSize().padding(padding),
+                        )
+                    }
                     showSettings -> {
                         SettingsScreen(
                             currentVersion = BuildConfig.VERSION_NAME,
@@ -969,7 +993,7 @@ private fun SmsApp(
                             items = thread,
                             pickedContact = pickedContact,
                             selectedMessageIds = selectedMessageIds,
-                            onPickContact = onPickContact,
+                            onPickContact = { showRecipientPicker = true },
                             onToggleMessageSelection = ::toggleMessageSelection,
                             onLongPressMessage = { messageId ->
                                 if (messageId !in selectedMessageIds) {
@@ -1982,6 +2006,363 @@ private fun PinGlyph(tint: Color, modifier: Modifier = Modifier) {
         drawLine(tint, Offset(centerX, size.height * 0.41f), Offset(centerX, size.height * 0.72f), stroke, StrokeCap.Round)
         drawLine(tint, Offset(size.width * 0.27f, size.height * 0.45f), Offset(size.width * 0.73f, size.height * 0.45f), stroke, StrokeCap.Round)
         drawLine(tint, Offset(centerX, size.height * 0.72f), Offset(centerX, size.height * 0.93f), stroke, StrokeCap.Round)
+    }
+}
+
+private data class RecipientContact(
+    val rowId: String,
+    val contactId: String,
+    val name: String,
+    val number: String,
+    val phoneType: String,
+    val photoUri: Uri?,
+    val isFavorite: Boolean,
+)
+
+private data class RecipientContactGroup(
+    val id: String,
+    val title: String,
+    val contactIds: Set<String>,
+)
+
+private fun loadRecipientContacts(context: android.content.Context): List<RecipientContact> {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+        return emptyList()
+    }
+    val projection = arrayOf(
+        PhoneContract._ID,
+        PhoneContract.CONTACT_ID,
+        PhoneContract.DISPLAY_NAME,
+        PhoneContract.NUMBER,
+        PhoneContract.TYPE,
+        PhoneContract.LABEL,
+    )
+    return runCatching {
+        val favoriteIds = context.contentResolver.query(
+            ContactsContract.Contacts.CONTENT_URI,
+            arrayOf(ContactsContract.Contacts._ID),
+            "${ContactsContract.Contacts.STARRED}=1",
+            null,
+            null,
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+            buildSet { while (cursor.moveToNext()) cursor.getString(idColumn)?.let(::add) }
+        }.orEmpty()
+        val photoByContactId = context.contentResolver.query(
+            ContactsContract.Contacts.CONTENT_URI,
+            arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.PHOTO_THUMBNAIL_URI),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+            val photoColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.PHOTO_THUMBNAIL_URI)
+            buildMap {
+                while (cursor.moveToNext()) {
+                    val photoUri = cursor.getString(photoColumn)?.takeIf(String::isNotBlank)?.let(Uri::parse)
+                    if (photoUri != null) put(cursor.getString(idColumn), photoUri)
+                }
+            }
+        }.orEmpty()
+        context.contentResolver.query(
+            PhoneContract.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${PhoneContract.DISPLAY_NAME} COLLATE LOCALIZED ASC, ${PhoneContract.IS_PRIMARY} DESC",
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(PhoneContract._ID)
+            val contactIdColumn = cursor.getColumnIndexOrThrow(PhoneContract.CONTACT_ID)
+            val nameColumn = cursor.getColumnIndexOrThrow(PhoneContract.DISPLAY_NAME)
+            val numberColumn = cursor.getColumnIndexOrThrow(PhoneContract.NUMBER)
+            val typeColumn = cursor.getColumnIndexOrThrow(PhoneContract.TYPE)
+            val labelColumn = cursor.getColumnIndexOrThrow(PhoneContract.LABEL)
+            buildList {
+                while (cursor.moveToNext()) {
+                    val number = cursor.getString(numberColumn)?.trim().orEmpty()
+                    if (number.isBlank()) continue
+                    val name = cursor.getString(nameColumn)?.trim().orEmpty().ifBlank { number }
+                    val phoneType = PhoneContract.getTypeLabel(
+                        context.resources,
+                        cursor.getInt(typeColumn),
+                        cursor.getString(labelColumn),
+                    ).toString()
+                    val contactId = cursor.getString(contactIdColumn).orEmpty()
+                    add(
+                        RecipientContact(
+                            rowId = cursor.getString(idColumn) ?: number,
+                            contactId = contactId,
+                            name = name,
+                            number = number,
+                            phoneType = phoneType,
+                            photoUri = photoByContactId[contactId],
+                            isFavorite = contactId in favoriteIds,
+                        ),
+                    )
+                }
+            }
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+}
+
+private fun loadRecipientGroups(context: android.content.Context): List<RecipientContactGroup> {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+        return emptyList()
+    }
+    return runCatching {
+        context.contentResolver.query(
+            ContactsGroupsContract.CONTENT_URI,
+            arrayOf(ContactsGroupsContract._ID, ContactsGroupsContract.TITLE),
+            "${ContactsGroupsContract.DELETED}=0 AND ${ContactsGroupsContract.TITLE} IS NOT NULL",
+            null,
+            "${ContactsGroupsContract.TITLE} COLLATE LOCALIZED ASC",
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(ContactsGroupsContract._ID)
+            val titleColumn = cursor.getColumnIndexOrThrow(ContactsGroupsContract.TITLE)
+            buildList {
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(idColumn) ?: continue
+                    val title = cursor.getString(titleColumn)?.trim().orEmpty()
+                    if (title.isBlank()) continue
+                    val contactIds = context.contentResolver.query(
+                        ContactsDataContract.CONTENT_URI,
+                        arrayOf(ContactsDataContract.CONTACT_ID),
+                        "${ContactsDataContract.MIMETYPE}=? AND ${GroupMembershipContract.GROUP_ROW_ID}=?",
+                        arrayOf(GroupMembershipContract.CONTENT_ITEM_TYPE, id),
+                        null,
+                    )?.use { members ->
+                        val contactIdColumn = members.getColumnIndexOrThrow(ContactsDataContract.CONTACT_ID)
+                        buildSet {
+                            while (members.moveToNext()) members.getString(contactIdColumn)?.let(::add)
+                        }
+                    }.orEmpty()
+                    add(RecipientContactGroup(id, title, contactIds))
+                }
+            }
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecipientPickerScreen(
+    hasContactsPermission: Boolean,
+    refreshToken: Int,
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    selectedGroupId: String?,
+    onGroupSelected: (String?) -> Unit,
+    onRequestContactsPermission: () -> Unit,
+    onSelectContact: (RecipientContact) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var contacts by remember { mutableStateOf(emptyList<RecipientContact>()) }
+    var groups by remember { mutableStateOf(emptyList<RecipientContactGroup>()) }
+    var isLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(hasContactsPermission, refreshToken) {
+        if (hasContactsPermission) {
+            isLoading = true
+            val result = withContext(Dispatchers.IO) {
+                loadRecipientContacts(context) to loadRecipientGroups(context)
+            }
+            contacts = result.first
+            groups = result.second
+            isLoading = false
+        } else {
+            contacts = emptyList()
+            groups = emptyList()
+        }
+    }
+
+    val visibleContacts = remember(contacts, groups, selectedTab, selectedGroupId, query) {
+        val groupIds = groups.firstOrNull { it.id == selectedGroupId }?.contactIds
+        contacts.filter { contact ->
+            val inTab = when (selectedTab) {
+                2 -> contact.isFavorite
+                0 -> selectedGroupId != null && contact.contactId in groupIds.orEmpty()
+                else -> true
+            }
+            val matchesQuery = query.isBlank() ||
+                contact.name.contains(query.trim(), ignoreCase = true) ||
+                contact.number.contains(query.trim(), ignoreCase = true) ||
+                contact.phoneType.contains(query.trim(), ignoreCase = true)
+            inTab && matchesQuery
+        }
+    }
+    val visibleGroups = remember(groups, query) {
+        groups.filter { it.title.contains(query.trim(), ignoreCase = true) }
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(modifier.background(Color.Black)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(58.dp).background(MaterialTheme.colorScheme.primary),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf("گروه‌ها", "مخاطبان", "علاقه‌مندی‌ها").forEachIndexed { index, label ->
+                Box(
+                    modifier = Modifier.weight(1f).height(58.dp).clickable {
+                        onTabSelected(index)
+                        onGroupSelected(null)
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (selectedTab == index) Color.White else Color.White.copy(alpha = 0.58f),
+                        fontWeight = if (selectedTab == index) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                    if (selectedTab == index) {
+                        Box(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(Color.White),
+                        )
+                    }
+                }
+            }
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text("جست‌وجوی مخاطب یا شماره") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Color.White) },
+            singleLine = true,
+            shape = RoundedCornerShape(4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedContainerColor = Color(0xFF5B5B5B),
+                unfocusedContainerColor = Color(0xFF5B5B5B),
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                cursorColor = Color.White,
+                focusedPlaceholderColor = Color.White.copy(alpha = 0.65f),
+                unfocusedPlaceholderColor = Color.White.copy(alpha = 0.65f),
+            ),
+        )
+        when {
+            !hasContactsPermission -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("برای دیدن فهرست مخاطبان، اجازهٔ دسترسی لازم است.", color = Color.White)
+                    Button(onClick = onRequestContactsPermission) { Text("اجازهٔ دسترسی") }
+                }
+            }
+            isLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+            selectedTab == 0 && selectedGroupId == null -> {
+                if (visibleGroups.isEmpty()) {
+                    RecipientPickerEmpty("گروهی در مخاطبان این دستگاه پیدا نشد.", Modifier.weight(1f).fillMaxWidth())
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        items(visibleGroups, key = { it.id }) { group ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onGroupSelected(group.id) }
+                                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(group.title.take(1), color = Color.White, fontSize = 22.sp) }
+                                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                                    Text(group.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                    Text("${group.contactIds.size} مخاطب", color = Color.Gray, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                val list = visibleContacts
+                if (list.isEmpty()) {
+                    val message = when {
+                        selectedTab == 0 -> "این گروه شمارهٔ تلفنی ندارد."
+                        selectedTab == 2 -> "مخاطب موردعلاقه‌ای پیدا نشد."
+                        else -> "مخاطبی با شمارهٔ تلفن پیدا نشد."
+                    }
+                    RecipientPickerEmpty(message, Modifier.weight(1f).fillMaxWidth())
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        if (selectedTab == 0 && selectedGroupId != null) {
+                            item(key = "recipient-groups-back") {
+                                TextButton(onClick = { onGroupSelected(null) }) {
+                                    Text("بازگشت به گروه‌ها")
+                                }
+                            }
+                        }
+                        items(list, key = { it.rowId }) { contact ->
+                            RecipientContactRow(contact = contact, onClick = { onSelectContact(contact) })
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun RecipientPickerEmpty(message: String, modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Text(message, color = Color(0xFF9E9E9E), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun RecipientContactRow(contact: RecipientContact, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RecipientContactPhoto(contact, Modifier.size(56.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(contact.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${contact.phoneType}  ${contact.number}",
+                color = Color(0xFF9E9E9E),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Box(
+            Modifier.size(22.dp).border(2.dp, Color(0xFF00C853), CircleShape),
+        )
+    }
+}
+
+@Composable
+private fun RecipientContactPhoto(contact: RecipientContact, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, contact.photoUri) {
+        value = contact.photoUri?.let { uri ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream -> BitmapFactory.decodeStream(stream) }
+                }.getOrNull()
+            }
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!.asImageBitmap(),
+            contentDescription = contact.name,
+            modifier = modifier.clip(CircleShape),
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        ContactAvatar(contact.name, contact.number, modifier)
     }
 }
 
