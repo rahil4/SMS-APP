@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,6 +60,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -116,6 +119,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -417,6 +421,7 @@ private fun SmsApp(
             var pendingGroupAssignments by remember { mutableStateOf<Set<String>>(emptySet()) }
             var assignNewGroupAfterCreation by remember { mutableStateOf(false) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
+            var searchScope by rememberSaveable { mutableIntStateOf(0) }
             var showInboxMenu by remember { mutableStateOf(false) }
             var searchQuery by rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
@@ -745,7 +750,16 @@ private fun SmsApp(
                 contentColor = MaterialTheme.colorScheme.onBackground,
                 contentWindowInsets = WindowInsets.navigationBars,
                 topBar = {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    if (showSearch && selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash) {
+                        SearchTopBar(
+                            query = searchQuery,
+                            searchScope = searchScope,
+                            onQueryChange = { searchQuery = it },
+                            onSearchScopeChange = { searchScope = it },
+                            onClose = ::closeSearch,
+                        )
+                    } else {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         TopAppBar(
                         title = {
                             when {
@@ -930,11 +944,12 @@ private fun SmsApp(
                             actionIconContentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                         )
+                        }
                     }
                 },
                 floatingActionButtonPosition = FabPosition.Start,
                 floatingActionButton = {
-                    if (selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash && !isSelectingConversations) {
+                    if (selectedAddress == null && !composingNew && !showSettings && !showSearch && !showArchived && !showTrash && !isSelectingConversations) {
                         FloatingActionButton(
                             onClick = {
                                 closeSearch()
@@ -1061,8 +1076,7 @@ private fun SmsApp(
                             },
                             showSearch = showSearch,
                             searchQuery = searchQuery,
-                            onSearchQueryChange = { searchQuery = it },
-                            onCloseSearch = ::closeSearch,
+                            searchScope = searchScope,
                             onRefresh = ::requestRefresh,
                             onInstallUpdate = { update -> downloadAndInstall(update) },
                             onRequestDefault = onRequestDefault,
@@ -1237,6 +1251,101 @@ private fun SmsApp(
     }
 }
 
+@Composable
+private fun SearchTopBar(
+    query: String,
+    searchScope: Int,
+    onQueryChange: (String) -> Unit,
+    onSearchScopeChange: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+    var scopeMenuExpanded by remember { mutableStateOf(false) }
+    val scopeLabels = listOf("All", "Chats", "Messages")
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.primary)
+                .windowInsetsPadding(WindowInsets.statusBars),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Search",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Light,
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close search", tint = Color.White, modifier = Modifier.size(30.dp))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(72.dp).padding(start = 30.dp, end = 18.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        color = Color.White,
+                        textDirection = TextDirection.Content,
+                    ),
+                    cursorBrush = SolidColor(Color.White),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onSearch = { keyboardController?.hide() },
+                    ),
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    "For chats & messages",
+                                    color = Color.White.copy(alpha = 0.56f),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                Box {
+                    TextButton(onClick = { scopeMenuExpanded = true }) {
+                        Text(scopeLabels[searchScope.coerceIn(0, scopeLabels.lastIndex)], color = Color.White, fontSize = 19.sp)
+                        Text(" ▾", color = Color.White, fontSize = 20.sp)
+                    }
+                    DropdownMenu(
+                        expanded = scopeMenuExpanded,
+                        onDismissRequest = { scopeMenuExpanded = false },
+                    ) {
+                        scopeLabels.forEachIndexed { index, label ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    onSearchScopeChange(index)
+                                    scopeMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InboxScreen(
@@ -1259,8 +1368,7 @@ private fun InboxScreen(
     onDeleteConversationGroup: (String) -> Boolean,
     showSearch: Boolean,
     searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    onCloseSearch: () -> Unit,
+    searchScope: Int,
     onRefresh: () -> Unit,
     onInstallUpdate: (AppUpdate) -> Unit,
     onRequestDefault: () -> Unit,
@@ -1277,18 +1385,14 @@ private fun InboxScreen(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val searchFocusRequester = remember { FocusRequester() }
     var showGroupActionsMenu by remember { mutableStateOf(false) }
     var editingGroupName by remember { mutableStateOf<String?>(null) }
     var renameGroupValue by remember { mutableStateOf("") }
     var deletingGroupName by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(showSearch) {
-        if (showSearch) searchFocusRequester.requestFocus()
-    }
     val filteredConversations = remember(
         conversations,
         searchQuery,
+        searchScope,
         conversationGroupAssignments,
         selectedConversationGroup,
         showArchived,
@@ -1298,15 +1402,22 @@ private fun InboxScreen(
         conversations.filter { conversation ->
             val matchesGroup = showArchived || showTrash || selectedConversationGroup == null ||
                 conversationGroupAssignments[conversation.address] == selectedConversationGroup
-            matchesGroup && (
-                conversation.address.contains(query, ignoreCase = true) ||
+            val matchesQuery = when (searchScope) {
+                1 -> conversation.address.contains(query, ignoreCase = true) ||
+                    conversation.displayName.orEmpty().contains(query, ignoreCase = true)
+                2 -> conversation.lastMessage.contains(query, ignoreCase = true)
+                else -> conversation.address.contains(query, ignoreCase = true) ||
                     conversation.displayName.orEmpty().contains(query, ignoreCase = true) ||
                     conversation.lastMessage.contains(query, ignoreCase = true)
-                )
+            }
+            matchesGroup && matchesQuery
         }
     }
 
-    PullToRefreshBox(
+    if (showSearch && searchQuery.isBlank()) {
+        Box(modifier.fillMaxSize().background(Color.Black))
+    } else {
+        PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         modifier = modifier,
@@ -1319,7 +1430,7 @@ private fun InboxScreen(
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
-            if (availableUpdate != null) {
+            if (!showSearch && availableUpdate != null) {
                 item(key = "available-update") {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -1356,40 +1467,7 @@ private fun InboxScreen(
                 }
             }
 
-            if (showSearch) item(key = "conversation-search") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        placeholder = { Text("جست‌وجو در پیام‌ها…") },
-                        leadingIcon = {
-                            Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                            onSearch = { keyboardController?.hide() },
-                        ),
-                        trailingIcon = {
-                            IconButton(onClick = {
-                                keyboardController?.hide()
-                                onCloseSearch()
-                            }) {
-                                Icon(Icons.Filled.Close, contentDescription = "بستن جست‌وجو")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester).padding(bottom = 10.dp),
-                        shape = RoundedCornerShape(28.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF151515),
-                            unfocusedContainerColor = Color(0xFF151515),
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color(0xFF333333),
-                            cursorColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    )
-            }
-
-            if (!isDefaultSmsApp) {
+            if (!showSearch && !isDefaultSmsApp) {
                 item(key = "default-sms-prompt") {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
@@ -1408,7 +1486,7 @@ private fun InboxScreen(
                         }
                     }
                 }
-            } else {
+            } else if (!showSearch) {
                 if (!hasContactsPermission) {
                     item(key = "contacts-permission-prompt") {
                         Card(
@@ -1426,7 +1504,7 @@ private fun InboxScreen(
                         }
                     }
                 }
-                if (!showArchived && !showTrash) {
+                if (!showSearch && !showArchived && !showTrash) {
                     item(key = "conversation-group-tabs") {
                         Row(
                             modifier = Modifier
@@ -1562,6 +1640,7 @@ private fun InboxScreen(
                 }
             }
         }
+    }
     }
     editingGroupName?.let { oldName ->
         AlertDialog(
