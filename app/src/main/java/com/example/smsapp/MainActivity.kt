@@ -402,6 +402,7 @@ private fun SmsApp(
             val keyboardController = LocalSoftwareKeyboardController.current
             var selectedAddress by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
             var composingNew by rememberSaveable { mutableStateOf(false) }
+            var newMessageDraftId by rememberSaveable { mutableIntStateOf(0) }
             var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
             var thread by remember { mutableStateOf(emptyList<SmsItem>()) }
             var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -935,6 +936,7 @@ private fun SmsApp(
                             onClick = {
                                 closeSearch()
                                 onClearPickedContact()
+                                newMessageDraftId++
                                 composingNew = true
                             },
                             modifier = Modifier.size(64.dp),
@@ -963,6 +965,7 @@ private fun SmsApp(
                     selectedAddress != null || composingNew -> {
                         ThreadScreen(
                             address = selectedAddress,
+                            draftId = newMessageDraftId,
                             items = thread,
                             pickedContact = pickedContact,
                             selectedMessageIds = selectedMessageIds,
@@ -1985,6 +1988,7 @@ private fun PinGlyph(tint: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun ThreadScreen(
     address: String?,
+    draftId: Int,
     items: List<SmsItem>,
     pickedContact: Pair<String, String?>?,
     selectedMessageIds: Set<Long>,
@@ -1995,8 +1999,8 @@ private fun ThreadScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var recipient by rememberSaveable(address) { mutableStateOf(address.orEmpty()) }
-    var message by rememberSaveable { mutableStateOf("") }
+    var recipient by rememberSaveable(address, draftId) { mutableStateOf(address.orEmpty()) }
+    var message by rememberSaveable(address, draftId) { mutableStateOf("") }
     LaunchedEffect(pickedContact, address) {
         if (address == null && pickedContact != null) recipient = pickedContact.first
     }
