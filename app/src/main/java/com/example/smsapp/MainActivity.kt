@@ -2149,7 +2149,7 @@ private fun MessageBubble(
                 .widthIn(max = 320.dp)
                 .background(
                     brush = if (item.isOutgoing) {
-                        Brush.linearGradient(listOf(Color(0xFF1565C0), Color(0xFF1E88E5))
+                        Brush.linearGradient(listOf(Color(0xFF1565C0), Color(0xFF1E88E5)))
                     } else {
                         Brush.linearGradient(listOf(Color(0xFF202024), Color(0xFF18181B)))
                     },
