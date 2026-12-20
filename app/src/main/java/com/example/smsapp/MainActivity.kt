@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
@@ -60,6 +61,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -100,7 +102,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -364,19 +365,19 @@ class MainActivity : ComponentActivity() {
 }
 
 private val AppColors = darkColorScheme(
-    primary = Color(0xFF9B8CFF),
+    primary = Color(0xFF1976D2),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF37316F),
-    onPrimaryContainer = Color(0xFFEAE6FF),
-    secondary = Color(0xFFB49AFF),
-    onSecondary = Color(0xFF19112E),
-    background = Color(0xFF101014),
-    onBackground = Color(0xFFF6F4FA),
-    surface = Color(0xFF1A1A20),
-    onSurface = Color(0xFFF6F4FA),
-    surfaceVariant = Color(0xFF272630),
-    onSurfaceVariant = Color(0xFFB0AEB9),
-    outline = Color(0xFF3B3945),
+    primaryContainer = Color(0xFF124F8A),
+    onPrimaryContainer = Color(0xFFE7F2FF),
+    secondary = Color(0xFF42A5F5),
+    onSecondary = Color(0xFF061A2B),
+    background = Color.Black,
+    onBackground = Color(0xFFF5F5F5),
+    surface = Color.Black,
+    onSurface = Color(0xFFF5F5F5),
+    surfaceVariant = Color(0xFF171717),
+    onSurfaceVariant = Color(0xFF9E9E9E),
+    outline = Color(0xFF2B2B2B),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -430,6 +431,7 @@ private fun SmsApp(
             var pendingGroupAssignments by remember { mutableStateOf<Set<String>>(emptySet()) }
             var assignNewGroupAfterCreation by remember { mutableStateOf(false) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
+            var showInboxMenu by remember { mutableStateOf(false) }
             var searchQuery by rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
 
@@ -751,7 +753,8 @@ private fun SmsApp(
                 contentColor = MaterialTheme.colorScheme.onBackground,
                 contentWindowInsets = WindowInsets.navigationBars,
                 topBar = {
-                    TopAppBar(
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        TopAppBar(
                         title = {
                             when {
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
@@ -761,8 +764,8 @@ private fun SmsApp(
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
                                 selectedAddress == null && !composingNew -> Text(
                                     "پیام‌ها",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Normal,
                                 )
                                 selectedAddress != null || composingNew -> Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -869,42 +872,63 @@ private fun SmsApp(
                                 IconButton(onClick = ::toggleSearch) {
                                     Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
                                 }
-                                IconButton(onClick = {
-                                    closeSearch()
-                                    showArchived = !showArchived
-                                    showTrash = false
-                                    selectedConversationGroup = null
-                                    requestRefresh()
-                                }) {
-                                    ArchiveGlyph(tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
-                                }
-                                IconButton(onClick = {
-                                    closeSearch()
-                                    showTrash = !showTrash
-                                    showArchived = false
-                                    selectedConversationGroup = null
-                                    requestRefresh()
-                                }) {
-                                    TrashGlyph(tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
-                                }
-                                IconButton(onClick = {
-                                    closeSearch()
-                                    showSettings = true
-                                }) {
-                                    Icon(Icons.Filled.Settings, contentDescription = "تنظیمات")
+                                Box {
+                                    IconButton(onClick = { showInboxMenu = true }) {
+                                        Icon(Icons.Filled.MoreVert, contentDescription = "گزینه‌های بیشتر")
+                                    }
+                                    DropdownMenu(
+                                        expanded = showInboxMenu,
+                                        onDismissRequest = { showInboxMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (showArchived) "صندوق پیام‌ها" else "بایگانی") },
+                                            leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                                            onClick = {
+                                                showInboxMenu = false
+                                                closeSearch()
+                                                showArchived = !showArchived
+                                                showTrash = false
+                                                selectedConversationGroup = null
+                                                requestRefresh()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (showTrash) "بازگشت به صندوق پیام‌ها" else "سطل بازیافت") },
+                                            leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
+                                            onClick = {
+                                                showInboxMenu = false
+                                                closeSearch()
+                                                showTrash = !showTrash
+                                                showArchived = false
+                                                selectedConversationGroup = null
+                                                requestRefresh()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("تنظیمات") },
+                                            leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                                            onClick = {
+                                                showInboxMenu = false
+                                                closeSearch()
+                                                showSettings = true
+                                            },
+                                        )
+                                    }
                                 }
                             } else if (!showSettings) {
                                 TextButton(onClick = ::requestRefresh) { Text("تازه‌سازی") }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            titleContentColor = MaterialTheme.colorScheme.onBackground,
-                            navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            actionIconContentColor = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                            actionIconContentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
-                    )
+                        )
+                    }
                 },
+                floatingActionButtonPosition = FabPosition.Start,
                 floatingActionButton = {
                     if (selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash && !isSelectingConversations) {
                         FloatingActionButton(
@@ -915,7 +939,7 @@ private fun SmsApp(
                             },
                             modifier = Modifier.size(64.dp),
                             shape = CircleShape,
-                            containerColor = Color(0xFF5B52EB),
+                            containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color.White,
                         ) {
                             Icon(Icons.Filled.Edit, contentDescription = "پیام جدید")
@@ -1018,6 +1042,10 @@ private fun SmsApp(
                             onRequestContactsPermission = onRequestContactsPermission,
                             onArchiveConversation = ::setArchived,
                             onMoveToTrash = ::moveConversationToTrash,
+                            onTogglePinConversation = { address, pinned ->
+                                SmsRepository.setConversationPinned(context, address, pinned)
+                                requestRefresh()
+                            },
                             onRestoreConversation = ::restoreConversation,
                             onRequestConversationDelete = { address ->
                                 pendingConversationAddresses = setOf(address)
@@ -1212,6 +1240,7 @@ private fun InboxScreen(
     onRequestContactsPermission: () -> Unit,
     onArchiveConversation: (String, Boolean) -> Unit,
     onMoveToTrash: (String) -> Unit,
+    onTogglePinConversation: (String, Boolean) -> Unit,
     onRestoreConversation: (String) -> Unit,
     onRequestConversationDelete: (String) -> Unit,
     onRequestPermanentDelete: (String) -> Unit,
@@ -1324,10 +1353,10 @@ private fun InboxScreen(
                         modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester).padding(bottom = 10.dp),
                         shape = RoundedCornerShape(28.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF202027),
-                            unfocusedContainerColor = Color(0xFF202027),
-                            focusedBorderColor = Color(0xFF34343B),
-                            unfocusedBorderColor = Color(0xFF34343B),
+                            focusedContainerColor = Color(0xFF151515),
+                            unfocusedContainerColor = Color(0xFF151515),
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = Color(0xFF333333),
                             cursorColor = MaterialTheme.colorScheme.primary,
                         ),
                     )
@@ -1372,14 +1401,11 @@ private fun InboxScreen(
                 }
                 if (!showArchived && !showTrash) {
                     item(key = "conversation-group-tabs") {
-                        val panelShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 0.dp, bottomStart = 0.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(panelShape)
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, Color(0xFF34343B), panelShape)
-                                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                                .background(Color.Black)
+                                .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
@@ -1448,13 +1474,12 @@ private fun InboxScreen(
                                     .padding(start = 6.dp)
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, Color(0xFF3F3F46), CircleShape),
+                                    .background(MaterialTheme.colorScheme.primary),
                             ) {
                                 Icon(
                                     Icons.Default.Add,
                                     contentDescription = "ایجاد گروه",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                 )
                             }
                         }
@@ -1479,54 +1504,9 @@ private fun InboxScreen(
                         items = filteredConversations,
                         key = { _, conversation -> "conversation-${conversation.address}" },
                     ) { index, conversation ->
-                        Column(
-                            modifier = if (!showArchived && !showTrash) {
-                                Modifier.drawWithContent {
-                                    drawContent()
-                                    val outline = Color(0xFF34343B)
-                                    val strokeWidth = 1.dp.toPx()
-                                    val left = strokeWidth / 2f
-                                    val right = size.width - strokeWidth / 2f
-                                    val bottomRadius = if (index == filteredConversations.lastIndex) 20.dp.toPx() else 0f
-                                    val sideBottom = size.height - bottomRadius
-                                    drawLine(outline, Offset(left, 0f), Offset(left, sideBottom), strokeWidth)
-                                    drawLine(outline, Offset(right, 0f), Offset(right, sideBottom), strokeWidth)
-                                    if (index == filteredConversations.lastIndex) {
-                                        val radius = bottomRadius
-                                        drawArc(
-                                            color = outline,
-                                            startAngle = 90f,
-                                            sweepAngle = 90f,
-                                            useCenter = false,
-                                            topLeft = Offset(left, size.height - radius * 2f),
-                                            size = Size(radius * 2f, radius * 2f),
-                                            style = Stroke(width = strokeWidth),
-                                        )
-                                        drawArc(
-                                            color = outline,
-                                            startAngle = 0f,
-                                            sweepAngle = 90f,
-                                            useCenter = false,
-                                            topLeft = Offset(right - radius * 2f, size.height - radius * 2f),
-                                            size = Size(radius * 2f, radius * 2f),
-                                            style = Stroke(width = strokeWidth),
-                                        )
-                                        drawLine(
-                                            outline,
-                                            Offset(left + radius, size.height - strokeWidth / 2f),
-                                            Offset(right - radius, size.height - strokeWidth / 2f),
-                                            strokeWidth,
-                                        )
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            },
-                        ) {
+                        Column(modifier = Modifier) {
                             ConversationCard(
                                 conversation = conversation,
-                                isFirst = index == 0 && (showArchived || showTrash),
-                                isLast = index == filteredConversations.lastIndex,
                                 isArchived = showArchived,
                                 isTrash = showTrash,
                                 isSelected = conversation.address in selectedConversationAddresses,
@@ -1534,6 +1514,7 @@ private fun InboxScreen(
                                 onBeginSelection = { onBeginSelection(conversation.address) },
                                 onArchive = { onArchiveConversation(conversation.address, !showArchived) },
                                 onMoveToTrash = { onMoveToTrash(conversation.address) },
+                                onTogglePin = { onTogglePinConversation(conversation.address, !conversation.isPinned) },
                                 onRestore = { onRestoreConversation(conversation.address) },
                                 onRestoreToMain = {
                                     if (showTrash) onRestoreConversation(conversation.address)
@@ -1545,7 +1526,7 @@ private fun InboxScreen(
                             )
                             if (index < filteredConversations.lastIndex) {
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                                    modifier = Modifier.padding(start = 16.dp, end = 72.dp),
                                     color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                                 )
                             }
@@ -1606,7 +1587,7 @@ private fun ConversationGroupTab(
     Box(
         modifier = Modifier
             .clip(tabShape)
-            .background(if (selected) Color(0xFF322F70) else Color.Transparent)
+            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
             .clickable(onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp, vertical = 11.dp),
@@ -1616,7 +1597,7 @@ private fun ConversationGroupTab(
             text = label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (selected) Color(0xFFE8E6FF) else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             fontSize = 15.sp,
         )
@@ -1692,7 +1673,7 @@ private fun ContactAvatar(
     modifier: Modifier = Modifier.size(56.dp),
     selected: Boolean = false,
 ) {
-    val palette = remember(address) { avatarPalette(address) }
+    val palette = remember { avatarPalette() }
     Box(
         modifier = modifier
             .clip(CircleShape)
@@ -1709,19 +1690,10 @@ private fun ContactAvatar(
     }
 }
 
-private fun avatarPalette(address: String): List<Color> {
-    val palettes = listOf(
-        listOf(Color(0xFF6555D8), Color(0xFF9B72F2)),
-        listOf(Color(0xFF1878C8), Color(0xFF36A6E8)),
-        listOf(Color(0xFF008A78), Color(0xFF36B68F)),
-        listOf(Color(0xFFC56D20), Color(0xFFE7A33B)),
-        listOf(Color(0xFFC34C6D), Color(0xFFEA7891)),
-        listOf(Color(0xFF4B7E3B), Color(0xFF8CAF4C)),
-        listOf(Color(0xFF5365B8), Color(0xFF798AF0)),
-        listOf(Color(0xFF9A4DAA), Color(0xFFD06EC2)),
-    )
-    return palettes[(address.hashCode() and Int.MAX_VALUE) % palettes.size]
-}
+private fun avatarPalette(): List<Color> = listOf(
+    Color(0xFF1976D2),
+    Color(0xFF1976D2),
+)
 
 private fun avatarInitials(displayName: String?, address: String): String {
     val name = displayName?.trim().orEmpty()
@@ -1732,12 +1704,17 @@ private fun avatarInitials(displayName: String?, address: String): String {
     return address.filter(Char::isDigit).takeLast(2).ifBlank { address.take(1) }
 }
 
+private fun isRtlText(value: String): Boolean {
+    val firstCharacter = value.firstOrNull() ?: return false
+    val direction = Character.getDirectionality(firstCharacter)
+    return direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
+        direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationCard(
     conversation: Conversation,
-    isFirst: Boolean,
-    isLast: Boolean,
     isArchived: Boolean,
     isTrash: Boolean,
     isSelected: Boolean,
@@ -1745,18 +1722,14 @@ private fun ConversationCard(
     onBeginSelection: () -> Unit,
     onArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
+    onTogglePin: () -> Unit,
     onRestore: () -> Unit,
     onRestoreToMain: () -> Unit,
     onRequestDelete: () -> Unit,
     onRequestPermanentDelete: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(
-        topStart = if (isFirst) 20.dp else 0.dp,
-        topEnd = if (isFirst) 20.dp else 0.dp,
-        bottomEnd = if (isLast) 20.dp else 0.dp,
-        bottomStart = if (isLast) 20.dp else 0.dp,
-    )
+    val shape = RoundedCornerShape(0.dp)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val swipeOffset = remember(conversation.address) { Animatable(0f) }
@@ -1797,7 +1770,10 @@ private fun ConversationCard(
                 }
             }
         }
-        CompositionLocalProvider(LocalViewConfiguration provides threeSecondViewConfiguration) {
+        CompositionLocalProvider(
+            LocalViewConfiguration provides threeSecondViewConfiguration,
+            LocalLayoutDirection provides LayoutDirection.Ltr,
+        ) {
             Row(
                 modifier = Modifier
                     .absoluteOffset { IntOffset(swipeOffset.value.roundToInt(), 0) }
@@ -1841,30 +1817,58 @@ private fun ConversationCard(
                         onClick = onClick,
                         onLongClick = { if (!isSelecting) menuExpanded = true },
                     )
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ContactAvatar(
-                    displayName = conversation.displayName,
-                    address = conversation.address,
-                    modifier = Modifier.size(56.dp),
-                    selected = isSelected,
-                )
+                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                    ContactAvatar(
+                        displayName = conversation.displayName,
+                        address = conversation.address,
+                        modifier = Modifier.size(56.dp),
+                        selected = isSelected,
+                    )
+                    if (conversation.unreadCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .sizeIn(minWidth = 19.dp, minHeight = 19.dp)
+                                .background(Color(0xFF00C853), CircleShape)
+                                .border(2.dp, Color.Black, CircleShape)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                conversation.unreadCount.toString(),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     val conversationTitle = conversation.displayName ?: conversation.address
-                    Text(
-                        conversationTitle,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = if (conversation.displayName == null) {
-                            MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
-                        } else {
-                            MaterialTheme.typography.bodyLarge
-                        },
-                        textAlign = if (conversation.displayName == null) TextAlign.End else TextAlign.Start,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (conversation.isPinned) {
+                            PinGlyph(tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            conversationTitle,
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = if (conversation.displayName == null) {
+                                MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+                            } else {
+                                MaterialTheme.typography.bodyLarge
+                            },
+                            textAlign = if (isRtlText(conversationTitle)) TextAlign.End else TextAlign.Start,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         conversation.lastMessage,
@@ -1872,12 +1876,13 @@ private fun ConversationCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,
+                        textAlign = if (isRtlText(conversation.lastMessage)) TextAlign.End else TextAlign.Start,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     formatConversationTime(conversation.date),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -1895,6 +1900,11 @@ private fun ConversationCard(
                     onClick = { menuExpanded = false; onRequestPermanentDelete() },
                 )
             } else {
+                DropdownMenuItem(
+                    text = { Text(if (conversation.isPinned) "برداشتن سنجاق" else "سنجاق‌کردن گفتگو") },
+                    leadingIcon = { PinGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onTogglePin() },
+                )
                 DropdownMenuItem(
                     text = { Text(if (isArchived) "خارج‌کردن از بایگانی" else "بایگانی گفتگو") },
                     leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
@@ -1952,6 +1962,23 @@ private fun TrashGlyph(tint: Color, modifier: Modifier = Modifier) {
         drawLine(tint, Offset(size.width * 0.31f, size.height * 0.87f), Offset(size.width * 0.69f, size.height * 0.87f), stroke, StrokeCap.Round)
         drawLine(tint, Offset(size.width * 0.44f, size.height * 0.43f), Offset(size.width * 0.46f, size.height * 0.74f), stroke, StrokeCap.Round)
         drawLine(tint, Offset(size.width * 0.56f, size.height * 0.43f), Offset(size.width * 0.54f, size.height * 0.74f), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun PinGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = size.minDimension * 0.10f
+        val centerX = size.width / 2f
+        drawCircle(
+            color = tint,
+            radius = size.minDimension * 0.17f,
+            center = Offset(centerX, size.height * 0.24f),
+            style = Stroke(stroke),
+        )
+        drawLine(tint, Offset(centerX, size.height * 0.41f), Offset(centerX, size.height * 0.72f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.27f, size.height * 0.45f), Offset(size.width * 0.73f, size.height * 0.45f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(centerX, size.height * 0.72f), Offset(centerX, size.height * 0.93f), stroke, StrokeCap.Round)
     }
 }
 
@@ -2094,7 +2121,7 @@ private fun ThreadScreen(
                     enabled = message.isNotBlank(),
                     shape = RoundedCornerShape(15.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF5B52EB),
+                        containerColor = MaterialTheme.colorScheme.primary,
                         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     ),
                     modifier = Modifier.padding(bottom = 4.dp),
@@ -2122,14 +2149,14 @@ private fun MessageBubble(
                 .widthIn(max = 320.dp)
                 .background(
                     brush = if (item.isOutgoing) {
-                        Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED)))
+                        Brush.linearGradient(listOf(Color(0xFF1565C0), Color(0xFF1E88E5))
                     } else {
                         Brush.linearGradient(listOf(Color(0xFF202024), Color(0xFF18181B)))
                     },
                     shape = bubbleShape,
                 )
                 .then(
-                    if (isSelected) Modifier.border(2.dp, Color(0xFFA5B4FC), bubbleShape)
+                    if (isSelected) Modifier.border(2.dp, Color(0xFF90CAF9), bubbleShape)
                     else if (!item.isOutgoing) Modifier.border(1.dp, Color.White.copy(alpha = 0.07f), bubbleShape)
                     else Modifier,
                 )

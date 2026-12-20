@@ -31,12 +31,15 @@ internal data class Conversation(
     val displayName: String?,
     val lastMessage: String,
     val date: Long,
+    val unreadCount: Int = 0,
+    val isPinned: Boolean = false,
 )
 
 internal object SmsRepository {
     private const val PREFERENCES_NAME = "sms_app_preferences"
     private const val ARCHIVED_ADDRESSES_KEY = "archived_conversation_addresses"
     private const val TRASHED_CONVERSATIONS_KEY = "trashed_conversations"
+    private const val PINNED_ADDRESSES_KEY = "pinned_conversation_addresses"
     private const val TRASH_RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1000
 
     private val projection = arrayOf(
@@ -45,6 +48,7 @@ internal object SmsRepository {
         Telephony.Sms.BODY,
         Telephony.Sms.DATE,
         Telephony.Sms.TYPE,
+        Telephony.Sms.READ,
     )
 
     fun loadConversations(
@@ -55,6 +59,8 @@ internal object SmsRepository {
         purgeExpiredConversations(context)
         val archivedAddresses = archivedAddresses(context)
         val trashedAt = trashedConversationTimes(context)
+        val pinnedAddresses = pinnedAddresses(context)
+        val unreadCounts = mutableMapOf<String, Int>()
         val latestByAddress = LinkedHashMap<String, Conversation>()
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
@@ -66,6 +72,9 @@ internal object SmsRepository {
             var rows = 0
             while (cursor.moveToNext() && rows++ < 600) {
                 val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: "شمارهٔ ناشناس"
+                if (cursor.getInt(4) == Telephony.Sms.MESSAGE_TYPE_INBOX && cursor.getInt(5) == 0) {
+                    unreadCounts[address] = (unreadCounts[address] ?: 0) + 1
+                }
                 if (!latestByAddress.containsKey(address)) {
                     latestByAddress[address] = Conversation(
                         address = address,
@@ -76,14 +85,22 @@ internal object SmsRepository {
                 }
             }
         }
-        return latestByAddress.values.filter { conversation ->
-            val isTrashed = conversation.address in trashedAt
-            if (includeDeleted) {
-                isTrashed
-            } else {
-                !isTrashed && (conversation.address in archivedAddresses) == includeArchived
+        return latestByAddress.values
+            .map { conversation ->
+                conversation.copy(
+                    unreadCount = unreadCounts[conversation.address] ?: 0,
+                    isPinned = conversation.address in pinnedAddresses,
+                )
             }
-        }
+            .filter { conversation ->
+                val isTrashed = conversation.address in trashedAt
+                if (includeDeleted) {
+                    isTrashed
+                } else {
+                    !isTrashed && (conversation.address in archivedAddresses) == includeArchived
+                }
+            }
+            .sortedWith(compareByDescending<Conversation> { it.isPinned }.thenByDescending { it.date })
     }
 
     fun purgeExpiredConversations(context: Context) {
@@ -147,6 +164,22 @@ internal object SmsRepository {
         ?.toSet()
         .orEmpty()
 
+    fun setConversationPinned(context: Context, address: String, pinned: Boolean) {
+        if (address.isBlank()) return
+        val addresses = pinnedAddresses(context).toMutableSet()
+        if (pinned) addresses.add(address) else addresses.remove(address)
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(PINNED_ADDRESSES_KEY, addresses)
+            .apply()
+    }
+
+    private fun pinnedAddresses(context: Context): Set<String> = context
+        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .getStringSet(PINNED_ADDRESSES_KEY, emptySet())
+        ?.toSet()
+        .orEmpty()
+
     private fun trashedConversationTimes(context: Context): MutableMap<String, Long> = context
         .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         .getStringSet(TRASHED_CONVERSATIONS_KEY, emptySet())
@@ -191,6 +224,7 @@ internal object SmsRepository {
     }
 
     fun loadThread(context: Context, address: String): List<SmsItem> {
+        markConversationRead(context, address)
         val items = mutableListOf<SmsItem>()
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
@@ -211,6 +245,20 @@ internal object SmsRepository {
             }
         }
         return items.asReversed()
+    }
+
+    private fun markConversationRead(context: Context, address: String) {
+        if (address.isBlank()) return
+        val values = ContentValues().apply {
+            put(Telephony.Sms.READ, 1)
+            put(Telephony.Sms.SEEN, 1)
+        }
+        context.contentResolver.update(
+            Telephony.Sms.CONTENT_URI,
+            values,
+            "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.READ} = 0",
+            arrayOf(address),
+        )
     }
 
     fun deleteMessages(context: Context, messageIds: Set<Long>): Int {
