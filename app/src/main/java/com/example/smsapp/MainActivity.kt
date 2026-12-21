@@ -98,6 +98,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -425,13 +426,13 @@ private fun SmsApp(
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var searchScope by rememberSaveable { mutableIntStateOf(0) }
             var showInboxMenu by remember { mutableStateOf(false) }
-            var searchQuery by rememberSaveable { mutableStateOf("") }
+            val searchQuery = rememberSaveable { mutableStateOf("") }
             val scope = rememberCoroutineScope()
 
             fun closeSearch() {
                 keyboardController?.hide()
                 showSearch = false
-                searchQuery = ""
+                searchQuery.value = ""
             }
 
             fun toggleSearch() {
@@ -754,9 +755,9 @@ private fun SmsApp(
                 topBar = {
                     if (showSearch && selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash) {
                         SearchTopBar(
-                            query = searchQuery,
+                            query = searchQuery.value,
                             searchScope = searchScope,
-                            onQueryChange = { searchQuery = it },
+                            onQueryChange = { searchQuery.value = it },
                             onSearchScopeChange = { searchScope = it },
                             onClose = ::closeSearch,
                         )
@@ -1077,7 +1078,7 @@ private fun SmsApp(
                                 }
                             },
                             showSearch = showSearch,
-                            searchQuery = searchQuery,
+                            searchQueryState = searchQuery,
                             searchScope = searchScope,
                             onRefresh = ::requestRefresh,
                             onInstallUpdate = { update -> downloadAndInstall(update) },
@@ -1369,7 +1370,7 @@ private fun InboxScreen(
     onRenameConversationGroup: (String, String) -> Boolean,
     onDeleteConversationGroup: (String) -> Boolean,
     showSearch: Boolean,
-    searchQuery: String,
+    searchQueryState: MutableState<String>,
     searchScope: Int,
     onRefresh: () -> Unit,
     onInstallUpdate: (AppUpdate) -> Unit,
@@ -1392,11 +1393,12 @@ private fun InboxScreen(
     var renameGroupValue by remember { mutableStateOf("") }
     var deletingGroupName by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val currentSearchQuery = searchQueryState.value
     var messageSearchConversations by remember { mutableStateOf(emptyList<Conversation>()) }
     var isSearchingMessages by remember { mutableStateOf(false) }
     var messageSearchError by remember { mutableStateOf(false) }
-    LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash, isDefaultSmsApp) {
-        if (!showSearch || searchQuery.isBlank()) {
+    LaunchedEffect(showSearch, currentSearchQuery, searchScope, showArchived, showTrash, isDefaultSmsApp) {
+        if (!showSearch || currentSearchQuery.isBlank()) {
             messageSearchConversations = emptyList()
             isSearchingMessages = false
             messageSearchError = false
@@ -1417,7 +1419,7 @@ private fun InboxScreen(
                 messageSearchConversations = withContext(Dispatchers.IO) {
                     SmsRepository.searchMessageConversations(
                         context = context,
-                        query = searchQuery,
+                        query = currentSearchQuery,
                         includeArchived = showArchived,
                         includeDeleted = showTrash,
                     )
@@ -1434,8 +1436,8 @@ private fun InboxScreen(
     val messageSearchAddresses = remember(messageSearchConversations) {
         messageSearchConversations.mapTo(mutableSetOf()) { it.address }
     }
-    val searchCandidates = remember(conversations, messageSearchConversations, showSearch, searchQuery, searchScope) {
-        if (showSearch && searchQuery.isNotBlank() && searchScope != 1) {
+    val searchCandidates = remember(conversations, messageSearchConversations, showSearch, currentSearchQuery, searchScope) {
+        if (showSearch && currentSearchQuery.isNotBlank() && searchScope != 1) {
             (conversations + messageSearchConversations).distinctBy { it.address }
         } else {
             conversations
@@ -1443,7 +1445,7 @@ private fun InboxScreen(
     }
     val filteredConversations = remember(
         searchCandidates,
-        searchQuery,
+        currentSearchQuery,
         searchScope,
         showSearch,
         messageSearchAddresses,
@@ -1452,7 +1454,7 @@ private fun InboxScreen(
         showArchived,
         showTrash,
     ) {
-        val query = searchQuery.trim()
+        val query = currentSearchQuery.trim()
         val normalizedQuery = normalizeSmsSearchText(query)
         searchCandidates.filter { conversation ->
             val matchesGroup = showSearch || showArchived || showTrash || selectedConversationGroup == null ||
@@ -1470,8 +1472,13 @@ private fun InboxScreen(
         }
     }
 
-    if (showSearch && searchQuery.isBlank()) {
-        Box(modifier.fillMaxSize().background(Color.Black))
+    if (showSearch && currentSearchQuery.isBlank()) {
+        Box(
+            modifier.fillMaxSize().background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("عبارت موردنظر را برای جست‌وجو وارد کنید.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     } else {
         PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -1648,7 +1655,7 @@ private fun InboxScreen(
                 }
                 when {
                     loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
-                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && isSearchingMessages -> item(key = "search-in-progress") {
+                    filteredConversations.isEmpty() && currentSearchQuery.isNotBlank() && isSearchingMessages -> item(key = "search-in-progress") {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1658,11 +1665,11 @@ private fun InboxScreen(
                             Text("در حال جست‌وجو در متن پیام‌ها…", color = MaterialTheme.colorScheme.onBackground)
                         }
                     }
-                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError ->
+                    filteredConversations.isEmpty() && currentSearchQuery.isNotBlank() && messageSearchError ->
                         item(key = "search-error") {
                             EmptyMessage("دسترسی به پیامک‌ها برای جست‌وجو ممکن نشد؛ برنامهٔ پیش‌فرض و مجوز خواندن پیامک‌ها را بررسی کنید.")
                         }
-                    filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
+                    filteredConversations.isEmpty() && currentSearchQuery.isNotBlank() -> item(key = "no-search-results") {
                         EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
                     }
                     filteredConversations.isEmpty() -> item(key = "no-conversations") {
