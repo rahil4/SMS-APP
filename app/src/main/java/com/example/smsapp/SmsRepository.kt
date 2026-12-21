@@ -22,10 +22,10 @@ internal fun normalizeSmsSearchText(value: String): String {
     return buildString(normalized.length) {
         normalized.forEach { character ->
             when (Character.getType(character)) {
-                Character.NON_SPACING_MARK,
-                Character.COMBINING_SPACING_MARK,
-                Character.ENCLOSING_MARK,
-                Character.FORMAT -> Unit
+                Character.NON_SPACING_MARK.toInt(),
+                Character.COMBINING_SPACING_MARK.toInt(),
+                Character.ENCLOSING_MARK.toInt(),
+                Character.FORMAT.toInt() -> Unit
                 else -> when (character) {
                     '\u064A', '\u0649' -> append('\u06CC') // Arabic Yeh / Alef Maksura -> Persian Yeh
                     '\u0643' -> append('\u06A9') // Arabic Kaf -> Persian Kaf
