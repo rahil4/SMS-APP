@@ -415,8 +415,6 @@ private fun SmsApp(
             var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
             var selectedConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
             var conversationGroups by remember { mutableStateOf(ConversationGroupsRepository.loadGroups(context)) }
-            var conversationGroupAssignments by remember { mutableStateOf(ConversationGroupsRepository.loadAssignments(context)) }
-            var selectedConversationGroup by rememberSaveable { mutableStateOf<String?>(null) }
             var showCreateGroupDialog by remember { mutableStateOf(false) }
             var showAssignGroupDialog by remember { mutableStateOf(false) }
             var newConversationGroupName by remember { mutableStateOf("") }
@@ -570,7 +568,6 @@ private fun SmsApp(
 
             fun assignConversationsToGroup(addresses: Set<String>, groupName: String?) {
                 ConversationGroupsRepository.assignGroup(context, addresses, groupName)
-                conversationGroupAssignments = ConversationGroupsRepository.loadAssignments(context)
                 Toast.makeText(
                     context,
                     if (groupName == null) "گروه ${addresses.size} گفتگو پاک شد."
@@ -595,7 +592,6 @@ private fun SmsApp(
                     assignNewGroupAfterCreation = false
                     assignConversationsToGroup(pendingGroupAssignments, name)
                 } else {
-                    selectedConversationGroup = name
                     Toast.makeText(context, "گروه «$name» ساخته شد.", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -943,7 +939,6 @@ private fun SmsApp(
                                                 closeSearch()
                                                 showArchived = !showArchived
                                                 showTrash = false
-                                                selectedConversationGroup = null
                                                 requestRefresh()
                                             },
                                         )
@@ -955,7 +950,6 @@ private fun SmsApp(
                                                 closeSearch()
                                                 showTrash = !showTrash
                                                 showArchived = false
-                                                selectedConversationGroup = null
                                                 requestRefresh()
                                             },
                                         )
@@ -1078,39 +1072,6 @@ private fun SmsApp(
                             isRefreshing = isRefreshing,
                             showArchived = showArchived,
                             showTrash = showTrash,
-                            conversationGroups = conversationGroups,
-                            conversationGroupAssignments = conversationGroupAssignments,
-                            selectedConversationGroup = selectedConversationGroup,
-                            onSelectConversationGroup = { selectedConversationGroup = it },
-                            onCreateConversationGroup = {
-                                assignNewGroupAfterCreation = false
-                                newConversationGroupName = ""
-                                showCreateGroupDialog = true
-                            },
-                            onRenameConversationGroup = { oldName, newName ->
-                                if (!ConversationGroupsRepository.renameGroup(context, oldName, newName)) {
-                                    Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
-                                    false
-                                } else {
-                                    conversationGroups = ConversationGroupsRepository.loadGroups(context)
-                                    conversationGroupAssignments = ConversationGroupsRepository.loadAssignments(context)
-                                    selectedConversationGroup = newName.trim()
-                                    Toast.makeText(context, "نام گروه به «${newName.trim()}» تغییر کرد.", Toast.LENGTH_SHORT).show()
-                                    true
-                                }
-                            },
-                            onDeleteConversationGroup = { groupName ->
-                                if (!ConversationGroupsRepository.deleteGroup(context, groupName)) {
-                                    Toast.makeText(context, "حذف گروه انجام نشد.", Toast.LENGTH_SHORT).show()
-                                    false
-                                } else {
-                                    conversationGroups = ConversationGroupsRepository.loadGroups(context)
-                                    conversationGroupAssignments = ConversationGroupsRepository.loadAssignments(context)
-                                    selectedConversationGroup = null
-                                    Toast.makeText(context, "گروه «$groupName» حذف شد؛ گفتگوها باقی ماندند.", Toast.LENGTH_SHORT).show()
-                                    true
-                                }
-                            },
                             showSearch = showSearch,
                             searchQuery = searchQuery,
                             searchScope = searchScope,
@@ -1402,13 +1363,6 @@ private fun InboxScreen(
     isRefreshing: Boolean,
     showArchived: Boolean,
     showTrash: Boolean,
-    conversationGroups: List<String>,
-    conversationGroupAssignments: Map<String, String>,
-    selectedConversationGroup: String?,
-    onSelectConversationGroup: (String?) -> Unit,
-    onCreateConversationGroup: () -> Unit,
-    onRenameConversationGroup: (String, String) -> Boolean,
-    onDeleteConversationGroup: (String) -> Boolean,
     showSearch: Boolean,
     searchQuery: String,
     searchScope: Int,
@@ -1434,10 +1388,6 @@ private fun InboxScreen(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showGroupActionsMenu by remember { mutableStateOf(false) }
-    var editingGroupName by remember { mutableStateOf<String?>(null) }
-    var renameGroupValue by remember { mutableStateOf("") }
-    var deletingGroupName by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val messageSearchAddresses = messageSearchConversations.mapTo(mutableSetOf()) { it.address }
     val searchCandidates = if (showSearch && searchQuery.isNotBlank() && searchScope != 1) {
@@ -1448,8 +1398,6 @@ private fun InboxScreen(
     val query = searchQuery.trim()
     val normalizedQuery = normalizeSmsSearchText(query)
     val filteredConversations = searchCandidates.filter { conversation ->
-        val matchesGroup = showSearch || showArchived || showTrash || selectedConversationGroup == null ||
-            conversationGroupAssignments[conversation.address] == selectedConversationGroup
         val matchesChat = normalizeSmsSearchText(conversation.address).contains(normalizedQuery) ||
             normalizeSmsSearchText(conversation.displayName.orEmpty()).contains(normalizedQuery)
         val matchesMessage = conversation.address in messageSearchAddresses ||
@@ -1459,7 +1407,7 @@ private fun InboxScreen(
             2 -> matchesMessage
             else -> matchesChat || matchesMessage
         }
-        matchesGroup && matchesQuery
+        matchesQuery
     }
 
     Column(modifier = modifier) {
@@ -1490,7 +1438,7 @@ private fun InboxScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = if (showSearch) 14.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
@@ -1568,92 +1516,6 @@ private fun InboxScreen(
                         }
                     }
                 }
-                if (!showSearch && !showArchived && !showTrash) {
-                    item(key = "conversation-group-tabs") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color.Black)
-                                .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                ConversationGroupTab(
-                                    label = "همه",
-                                    selected = selectedConversationGroup == null,
-                                    onClick = { onSelectConversationGroup(null) },
-                                )
-                                conversationGroups.forEach { groupName ->
-                                    ConversationGroupTab(
-                                        label = groupName,
-                                        selected = selectedConversationGroup == groupName,
-                                        onClick = { onSelectConversationGroup(groupName) },
-                                    )
-                                }
-                            }
-                            if (selectedConversationGroup != null) {
-                                Box {
-                                    IconButton(
-                                        onClick = { showGroupActionsMenu = true },
-                                        modifier = Modifier.size(40.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.MoreVert,
-                                            contentDescription = "مدیریت گروه ${selectedConversationGroup}",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = showGroupActionsMenu,
-                                        onDismissRequest = { showGroupActionsMenu = false },
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("ویرایش نام گروه") },
-                                            leadingIcon = {
-                                                Icon(Icons.Filled.Edit, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                showGroupActionsMenu = false
-                                                renameGroupValue = selectedConversationGroup.orEmpty()
-                                                editingGroupName = selectedConversationGroup
-                                            },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("حذف گروه", color = MaterialTheme.colorScheme.error) },
-                                            leadingIcon = {
-                                                Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                                            },
-                                            onClick = {
-                                                showGroupActionsMenu = false
-                                                deletingGroupName = selectedConversationGroup
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                            IconButton(
-                                onClick = onCreateConversationGroup,
-                                modifier = Modifier
-                                    .padding(start = 6.dp)
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            ) {
-                                Icon(
-                                    Icons.Default.Add,
-                                    contentDescription = "ایجاد گروه",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            }
-                        }
-                    }
-                }
             }
             when {
                 loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
@@ -1679,7 +1541,6 @@ private fun InboxScreen(
                         when {
                             showTrash -> "سطل بازیافت خالی است."
                             showArchived -> "گفتگوی بایگانی‌شده‌ای ندارید."
-                            selectedConversationGroup != null -> "در این گروه گفتگویی وجود ندارد."
                             else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
                         },
                     )
@@ -1722,72 +1583,7 @@ private fun InboxScreen(
             }
         }
     }
-    editingGroupName?.let { oldName ->
-        AlertDialog(
-            onDismissRequest = { editingGroupName = null },
-            title = { Text("ویرایش نام گروه") },
-            text = {
-                OutlinedTextField(
-                    value = renameGroupValue,
-                    onValueChange = { renameGroupValue = it },
-                    label = { Text("نام گروه") },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (onRenameConversationGroup(oldName, renameGroupValue)) editingGroupName = null
-                }) { Text("ذخیره") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingGroupName = null }) { Text("لغو") }
-            },
-        )
-    }
-    deletingGroupName?.let { groupName ->
-        AlertDialog(
-            onDismissRequest = { deletingGroupName = null },
-            title = { Text("حذف گروه «$groupName»؟") },
-            text = {
-                Text("گروه حذف می‌شود و گفتگوهای آن در بخش «همه» باقی می‌مانند. پیامک‌ها حذف نخواهند شد.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (onDeleteConversationGroup(groupName)) deletingGroupName = null
-                }) { Text("حذف گروه", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingGroupName = null }) { Text("لغو") }
-            },
-        )
-    }
-}
 
-@Composable
-private fun ConversationGroupTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val tabShape = RoundedCornerShape(13.dp)
-    Box(
-        modifier = Modifier
-            .clip(tabShape)
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-            .clickable(onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            fontSize = 15.sp,
-        )
-    }
 }
 
 @Composable
@@ -2003,7 +1799,7 @@ private fun ConversationCard(
                         onClick = onClick,
                         onLongClick = { if (!isSelecting) menuExpanded = true },
                     )
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
@@ -2059,7 +1855,7 @@ private fun ConversationCard(
                     Text(
                         conversation.lastMessage,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = if (isRtlText(conversation.lastMessage)) TextAlign.End else TextAlign.Start,
