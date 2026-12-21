@@ -1395,8 +1395,20 @@ private fun InboxScreen(
     var messageSearchConversations by remember { mutableStateOf(emptyList<Conversation>()) }
     var isSearchingMessages by remember { mutableStateOf(false) }
     var messageSearchError by remember { mutableStateOf(false) }
-    LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash) {
-        if (!showSearch || searchQuery.isBlank() || searchScope == 1) {
+    LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash, isDefaultSmsApp) {
+        val hasSmsReadPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_SMS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!showSearch || searchQuery.isBlank()) {
+            messageSearchConversations = emptyList()
+            isSearchingMessages = false
+            messageSearchError = false
+        } else if (!isDefaultSmsApp || !hasSmsReadPermission) {
+            messageSearchConversations = emptyList()
+            isSearchingMessages = false
+            messageSearchError = true
+        } else if (searchScope == 1) {
             messageSearchConversations = emptyList()
             isSearchingMessages = false
             messageSearchError = false
@@ -1650,9 +1662,9 @@ private fun InboxScreen(
                             Text("در حال جست‌وجو در متن پیام‌ها…", color = MaterialTheme.colorScheme.onBackground)
                         }
                     }
-                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError && searchScope != 1 ->
+                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError ->
                         item(key = "search-error") {
-                            EmptyMessage("خواندن پیام‌ها برای جست‌وجو ممکن نشد؛ برنامهٔ پیامک پیش‌فرض و دسترسی پیامک‌ها را بررسی کنید.")
+                            EmptyMessage("برای جست‌وجو، برنامه باید پیامک پیش‌فرض باشد و اجازهٔ خواندن پیامک‌ها فعال باشد.")
                         }
                     filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
                         EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
