@@ -143,6 +143,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -1389,26 +1390,56 @@ private fun InboxScreen(
     var editingGroupName by remember { mutableStateOf<String?>(null) }
     var renameGroupValue by remember { mutableStateOf("") }
     var deletingGroupName by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var messageSearchConversations by remember { mutableStateOf(emptyList<Conversation>()) }
+    LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash, isDefaultSmsApp) {
+        if (!showSearch || searchQuery.isBlank() || searchScope == 1 || !isDefaultSmsApp) {
+            messageSearchConversations = emptyList()
+        } else {
+            messageSearchConversations = emptyList()
+            delay(250)
+            messageSearchConversations = withContext(Dispatchers.IO) {
+                SmsRepository.searchMessageConversations(
+                    context = context,
+                    query = searchQuery,
+                    includeArchived = showArchived,
+                    includeDeleted = showTrash,
+                )
+            }
+        }
+    }
+    val messageSearchAddresses = remember(messageSearchConversations) {
+        messageSearchConversations.mapTo(mutableSetOf()) { it.address }
+    }
+    val searchCandidates = remember(conversations, messageSearchConversations, showSearch, searchQuery, searchScope) {
+        if (showSearch && searchQuery.isNotBlank() && searchScope != 1) {
+            (conversations + messageSearchConversations).distinctBy { it.address }
+        } else {
+            conversations
+        }
+    }
     val filteredConversations = remember(
-        conversations,
+        searchCandidates,
         searchQuery,
         searchScope,
+        messageSearchAddresses,
         conversationGroupAssignments,
         selectedConversationGroup,
         showArchived,
         showTrash,
     ) {
         val query = searchQuery.trim()
-        conversations.filter { conversation ->
+        searchCandidates.filter { conversation ->
             val matchesGroup = showArchived || showTrash || selectedConversationGroup == null ||
                 conversationGroupAssignments[conversation.address] == selectedConversationGroup
+            val matchesChat = conversation.address.contains(query, ignoreCase = true) ||
+                conversation.displayName.orEmpty().contains(query, ignoreCase = true)
+            val matchesMessage = conversation.address in messageSearchAddresses ||
+                conversation.lastMessage.contains(query, ignoreCase = true)
             val matchesQuery = when (searchScope) {
-                1 -> conversation.address.contains(query, ignoreCase = true) ||
-                    conversation.displayName.orEmpty().contains(query, ignoreCase = true)
-                2 -> conversation.lastMessage.contains(query, ignoreCase = true)
-                else -> conversation.address.contains(query, ignoreCase = true) ||
-                    conversation.displayName.orEmpty().contains(query, ignoreCase = true) ||
-                    conversation.lastMessage.contains(query, ignoreCase = true)
+                1 -> matchesChat
+                2 -> matchesMessage
+                else -> matchesChat || matchesMessage
             }
             matchesGroup && matchesQuery
         }

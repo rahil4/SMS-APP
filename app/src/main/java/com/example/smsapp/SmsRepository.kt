@@ -103,6 +103,56 @@ internal object SmsRepository {
             .sortedWith(compareByDescending<Conversation> { it.isPinned }.thenByDescending { it.date })
     }
 
+    fun searchMessageConversations(
+        context: Context,
+        query: String,
+        includeArchived: Boolean = false,
+        includeDeleted: Boolean = false,
+    ): List<Conversation> {
+        val needle = query.trim()
+        if (needle.isBlank()) return emptyList()
+
+        val escapedNeedle = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val selection = "${Telephony.Sms.BODY} LIKE ? ESCAPE '\\'"
+        val trashedAddresses = trashedConversationTimes(context).keys
+        val archivedAddresses = archivedAddresses(context)
+        val pinnedAddresses = pinnedAddresses(context)
+        val matchesByAddress = LinkedHashMap<String, Conversation>()
+
+        runCatching {
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                projection,
+                selection,
+                arrayOf("%$escapedNeedle%"),
+                "${Telephony.Sms.DATE} DESC",
+            )?.use { cursor ->
+                var scannedRows = 0
+                while (cursor.moveToNext() && scannedRows++ < 5000 && matchesByAddress.size < 100) {
+                    val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: continue
+                    val isTrashed = address in trashedAddresses
+                    val belongsInCurrentFolder = if (includeDeleted) {
+                        isTrashed
+                    } else {
+                        !isTrashed && (address in archivedAddresses) == includeArchived
+                    }
+                    if (belongsInCurrentFolder && address !in matchesByAddress) {
+                        matchesByAddress[address] = Conversation(
+                            address = address,
+                            displayName = lookupContactName(context, address),
+                            lastMessage = cursor.getString(2).orEmpty(),
+                            date = cursor.getLong(3),
+                            isPinned = address in pinnedAddresses,
+                        )
+                    }
+                }
+            }
+        }
+
+        return matchesByAddress.values
+            .sortedWith(compareByDescending<Conversation> { it.isPinned }.thenByDescending { it.date })
+    }
+
     fun purgeExpiredConversations(context: Context) {
         val trashedAt = trashedConversationTimes(context)
         val now = System.currentTimeMillis()
