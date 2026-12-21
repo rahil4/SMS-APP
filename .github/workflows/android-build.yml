@@ -3,13 +3,14 @@ name: Android build
 on:
   push:
     branches:
-      - arena/cd6fd40c-sms-app
+      - main
+      - 'arena/**'
   workflow_dispatch:
     inputs:
       release_version:
         description: Release tag to publish after signing secrets are configured
         required: true
-        default: v0.1.30
+        default: v0.1.31
         type: string
 
 permissions:
