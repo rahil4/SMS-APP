@@ -1396,15 +1396,11 @@ private fun InboxScreen(
     var isSearchingMessages by remember { mutableStateOf(false) }
     var messageSearchError by remember { mutableStateOf(false) }
     LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash, isDefaultSmsApp) {
-        val hasSmsReadPermission = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_SMS,
-        ) == PackageManager.PERMISSION_GRANTED
         if (!showSearch || searchQuery.isBlank()) {
             messageSearchConversations = emptyList()
             isSearchingMessages = false
             messageSearchError = false
-        } else if (!isDefaultSmsApp || !hasSmsReadPermission) {
+        } else if (!isDefaultSmsApp) {
             messageSearchConversations = emptyList()
             isSearchingMessages = false
             messageSearchError = true
@@ -1664,7 +1660,7 @@ private fun InboxScreen(
                     }
                     filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError ->
                         item(key = "search-error") {
-                            EmptyMessage("برای جست‌وجو، برنامه باید پیامک پیش‌فرض باشد و اجازهٔ خواندن پیامک‌ها فعال باشد.")
+                            EmptyMessage("دسترسی به پیامک‌ها برای جست‌وجو ممکن نشد؛ برنامهٔ پیش‌فرض و مجوز خواندن پیامک‌ها را بررسی کنید.")
                         }
                     filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
                         EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
