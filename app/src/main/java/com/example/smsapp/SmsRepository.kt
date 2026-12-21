@@ -13,7 +13,35 @@ import android.provider.ContactsContract
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import android.telephony.SmsManager
+import java.text.Normalizer
 import java.util.LinkedHashMap
+import java.util.Locale
+
+internal fun normalizeSmsSearchText(value: String): String {
+    val normalized = Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+    return buildString(normalized.length) {
+        normalized.forEach { character ->
+            when (Character.getType(character)) {
+                Character.NON_SPACING_MARK,
+                Character.COMBINING_SPACING_MARK,
+                Character.ENCLOSING_MARK,
+                Character.FORMAT -> Unit
+                else -> when (character) {
+                    '\u064A', '\u0649' -> append('\u06CC') // Arabic Yeh / Alef Maksura -> Persian Yeh
+                    '\u0643' -> append('\u06A9') // Arabic Kaf -> Persian Kaf
+                    '\u0622', '\u0623', '\u0625' -> append('\u0627') // Alef variants
+                    '\u0640' -> Unit // Arabic tatweel
+                    else -> {
+                        val digit = Character.digit(character, 10)
+                        if (digit in 0..9) append(('0'.code + digit).toChar())
+                        else if (character.isWhitespace()) append(' ')
+                        else append(character)
+                    }
+                }
+            }
+        }
+    }.trim().replace(Regex("\\s+"), " ")
+}
 
 internal data class SmsItem(
     val id: Long,
@@ -109,7 +137,7 @@ internal object SmsRepository {
         includeArchived: Boolean = false,
         includeDeleted: Boolean = false,
     ): List<Conversation> {
-        val needle = query.trim()
+        val needle = normalizeSmsSearchText(query)
         if (needle.isBlank()) return emptyList()
 
         val trashedAddresses = trashedConversationTimes(context).keys
@@ -120,34 +148,32 @@ internal object SmsRepository {
         // SMS providers differ in which SQL expressions they accept in selectionArgs.
         // Read the ordered history and match in Kotlin so a provider-specific LIKE/ESCAPE
         // parsing failure cannot silently turn every search into an empty result.
-        runCatching {
-            context.contentResolver.query(
-                Telephony.Sms.CONTENT_URI,
-                projection,
-                null,
-                null,
-                "${Telephony.Sms.DATE} DESC",
-            )?.use { cursor ->
-                while (cursor.moveToNext() && matchesByAddress.size < 100) {
-                    val body = cursor.getString(2).orEmpty()
-                    if (!body.contains(needle, ignoreCase = true)) continue
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${Telephony.Sms.DATE} DESC",
+        )?.use { cursor ->
+            while (cursor.moveToNext() && matchesByAddress.size < 100) {
+                val body = cursor.getString(2).orEmpty()
+                if (!normalizeSmsSearchText(body).contains(needle)) continue
 
-                    val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: continue
-                    val isTrashed = address in trashedAddresses
-                    val belongsInCurrentFolder = if (includeDeleted) {
-                        isTrashed
-                    } else {
-                        !isTrashed && (address in archivedAddresses) == includeArchived
-                    }
-                    if (belongsInCurrentFolder && address !in matchesByAddress) {
-                        matchesByAddress[address] = Conversation(
-                            address = address,
-                            displayName = lookupContactName(context, address),
-                            lastMessage = body,
-                            date = cursor.getLong(3),
-                            isPinned = address in pinnedAddresses,
-                        )
-                    }
+                val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: continue
+                val isTrashed = address in trashedAddresses
+                val belongsInCurrentFolder = if (includeDeleted) {
+                    isTrashed
+                } else {
+                    !isTrashed && (address in archivedAddresses) == includeArchived
+                }
+                if (belongsInCurrentFolder && address !in matchesByAddress) {
+                    matchesByAddress[address] = Conversation(
+                        address = address,
+                        displayName = runCatching { lookupContactName(context, address) }.getOrNull(),
+                        lastMessage = body,
+                        date = cursor.getLong(3),
+                        isPinned = address in pinnedAddresses,
+                    )
                 }
             }
         }

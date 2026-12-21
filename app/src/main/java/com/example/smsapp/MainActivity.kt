@@ -142,6 +142,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1392,19 +1393,33 @@ private fun InboxScreen(
     var deletingGroupName by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     var messageSearchConversations by remember { mutableStateOf(emptyList<Conversation>()) }
-    LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash, isDefaultSmsApp) {
-        if (!showSearch || searchQuery.isBlank() || searchScope == 1 || !isDefaultSmsApp) {
+    var isSearchingMessages by remember { mutableStateOf(false) }
+    var messageSearchError by remember { mutableStateOf(false) }
+    LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash) {
+        if (!showSearch || searchQuery.isBlank() || searchScope == 1) {
             messageSearchConversations = emptyList()
+            isSearchingMessages = false
+            messageSearchError = false
         } else {
             messageSearchConversations = emptyList()
-            delay(250)
-            messageSearchConversations = withContext(Dispatchers.IO) {
-                SmsRepository.searchMessageConversations(
-                    context = context,
-                    query = searchQuery,
-                    includeArchived = showArchived,
-                    includeDeleted = showTrash,
-                )
+            messageSearchError = false
+            isSearchingMessages = true
+            try {
+                delay(250)
+                messageSearchConversations = withContext(Dispatchers.IO) {
+                    SmsRepository.searchMessageConversations(
+                        context = context,
+                        query = searchQuery,
+                        includeArchived = showArchived,
+                        includeDeleted = showTrash,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                messageSearchError = true
+            } finally {
+                isSearchingMessages = false
             }
         }
     }
@@ -1422,6 +1437,7 @@ private fun InboxScreen(
         searchCandidates,
         searchQuery,
         searchScope,
+        showSearch,
         messageSearchAddresses,
         conversationGroupAssignments,
         selectedConversationGroup,
@@ -1429,13 +1445,14 @@ private fun InboxScreen(
         showTrash,
     ) {
         val query = searchQuery.trim()
+        val normalizedQuery = normalizeSmsSearchText(query)
         searchCandidates.filter { conversation ->
-            val matchesGroup = showArchived || showTrash || selectedConversationGroup == null ||
+            val matchesGroup = showSearch || showArchived || showTrash || selectedConversationGroup == null ||
                 conversationGroupAssignments[conversation.address] == selectedConversationGroup
-            val matchesChat = conversation.address.contains(query, ignoreCase = true) ||
-                conversation.displayName.orEmpty().contains(query, ignoreCase = true)
+            val matchesChat = normalizeSmsSearchText(conversation.address).contains(normalizedQuery) ||
+                normalizeSmsSearchText(conversation.displayName.orEmpty()).contains(normalizedQuery)
             val matchesMessage = conversation.address in messageSearchAddresses ||
-                conversation.lastMessage.contains(query, ignoreCase = true)
+                normalizeSmsSearchText(conversation.lastMessage).contains(normalizedQuery)
             val matchesQuery = when (searchScope) {
                 1 -> matchesChat
                 2 -> matchesMessage
@@ -1623,6 +1640,20 @@ private fun InboxScreen(
                 }
                 when {
                     loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
+                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && isSearchingMessages -> item(key = "search-in-progress") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text("در حال جست‌وجو در متن پیام‌ها…", color = MaterialTheme.colorScheme.onBackground)
+                        }
+                    }
+                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError && searchScope != 1 ->
+                        item(key = "search-error") {
+                            EmptyMessage("خواندن پیام‌ها برای جست‌وجو ممکن نشد؛ برنامهٔ پیامک پیش‌فرض و دسترسی پیامک‌ها را بررسی کنید.")
+                        }
                     filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
                         EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
                     }
