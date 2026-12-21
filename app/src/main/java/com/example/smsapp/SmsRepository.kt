@@ -148,18 +148,19 @@ internal object SmsRepository {
         // SMS providers differ in which SQL expressions they accept in selectionArgs.
         // Read the ordered history and match in Kotlin so a provider-specific LIKE/ESCAPE
         // parsing failure cannot silently turn every search into an empty result.
-        context.contentResolver.query(
+        val cursor = context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
             projection,
             null,
             null,
             "${Telephony.Sms.DATE} DESC",
-        )?.use { cursor ->
-            while (cursor.moveToNext() && matchesByAddress.size < 100) {
-                val body = cursor.getString(2).orEmpty()
+        ) ?: throw IllegalStateException("SMS provider returned no search cursor")
+        cursor.use {
+            while (it.moveToNext() && matchesByAddress.size < 100) {
+                val body = it.getString(2).orEmpty()
                 if (!normalizeSmsSearchText(body).contains(needle)) continue
 
-                val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: continue
+                val address = it.getString(1)?.takeIf(String::isNotBlank) ?: continue
                 val isTrashed = address in trashedAddresses
                 val belongsInCurrentFolder = if (includeDeleted) {
                     isTrashed
@@ -171,7 +172,7 @@ internal object SmsRepository {
                         address = address,
                         displayName = runCatching { lookupContactName(context, address) }.getOrNull(),
                         lastMessage = body,
-                        date = cursor.getLong(3),
+                        date = it.getLong(3),
                         isPinned = address in pinnedAddresses,
                     )
                 }
