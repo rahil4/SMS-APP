@@ -1654,65 +1654,65 @@ private fun InboxScreen(
                         }
                     }
                 }
-                when {
-                    loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
-                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && isSearchingMessages -> item(key = "search-in-progress") {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            Text("در حال جست‌وجو در متن پیام‌ها…", color = MaterialTheme.colorScheme.onBackground)
-                        }
+            }
+            when {
+                loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
+                filteredConversations.isEmpty() && searchQuery.isNotBlank() && isSearchingMessages -> item(key = "search-in-progress") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("در حال جست‌وجو در متن پیام‌ها…", color = MaterialTheme.colorScheme.onBackground)
                     }
-                    filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError ->
-                        item(key = "search-error") {
-                            EmptyMessage("دسترسی به پیامک‌ها برای جست‌وجو ممکن نشد؛ برنامهٔ پیش‌فرض و مجوز خواندن پیامک‌ها را بررسی کنید.")
-                        }
-                    filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
-                        EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
+                }
+                filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError ->
+                    item(key = "search-error") {
+                        EmptyMessage("دسترسی به پیامک‌ها برای جست‌وجو ممکن نشد؛ برنامهٔ پیش‌فرض و مجوز خواندن پیامک‌ها را بررسی کنید.")
                     }
-                    filteredConversations.isEmpty() -> item(key = "no-conversations") {
-                        EmptyMessage(
-                            when {
-                                showTrash -> "سطل بازیافت خالی است."
-                                showArchived -> "گفتگوی بایگانی‌شده‌ای ندارید."
-                                selectedConversationGroup != null -> "در این گروه گفتگویی وجود ندارد."
-                                else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
+                filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
+                    EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
+                }
+                filteredConversations.isEmpty() -> item(key = "no-conversations") {
+                    EmptyMessage(
+                        when {
+                            showTrash -> "سطل بازیافت خالی است."
+                            showArchived -> "گفتگوی بایگانی‌شده‌ای ندارید."
+                            selectedConversationGroup != null -> "در این گروه گفتگویی وجود ندارد."
+                            else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
+                        },
+                    )
+                }
+                else -> itemsIndexed(
+                    items = filteredConversations,
+                    key = { _, conversation -> "conversation-${conversation.address}" },
+                ) { index, conversation ->
+                    Column(modifier = Modifier) {
+                        ConversationCard(
+                            conversation = conversation,
+                            isArchived = showArchived,
+                            isTrash = showTrash,
+                            isSelected = conversation.address in selectedConversationAddresses,
+                            isSelecting = isSelectingConversations,
+                            onBeginSelection = { onBeginSelection(conversation.address) },
+                            onArchive = { onArchiveConversation(conversation.address, !showArchived) },
+                            onMoveToTrash = { onMoveToTrash(conversation.address) },
+                            onTogglePin = { onTogglePinConversation(conversation.address, !conversation.isPinned) },
+                            onRestore = { onRestoreConversation(conversation.address) },
+                            onRestoreToMain = {
+                                if (showTrash) onRestoreConversation(conversation.address)
+                                else onArchiveConversation(conversation.address, false)
                             },
+                            onRequestDelete = { onRequestConversationDelete(conversation.address) },
+                            onRequestPermanentDelete = { onRequestPermanentDelete(conversation.address) },
+                            onClick = { onOpen(conversation.address) },
                         )
-                    }
-                    else -> itemsIndexed(
-                        items = filteredConversations,
-                        key = { _, conversation -> "conversation-${conversation.address}" },
-                    ) { index, conversation ->
-                        Column(modifier = Modifier) {
-                            ConversationCard(
-                                conversation = conversation,
-                                isArchived = showArchived,
-                                isTrash = showTrash,
-                                isSelected = conversation.address in selectedConversationAddresses,
-                                isSelecting = isSelectingConversations,
-                                onBeginSelection = { onBeginSelection(conversation.address) },
-                                onArchive = { onArchiveConversation(conversation.address, !showArchived) },
-                                onMoveToTrash = { onMoveToTrash(conversation.address) },
-                                onTogglePin = { onTogglePinConversation(conversation.address, !conversation.isPinned) },
-                                onRestore = { onRestoreConversation(conversation.address) },
-                                onRestoreToMain = {
-                                    if (showTrash) onRestoreConversation(conversation.address)
-                                    else onArchiveConversation(conversation.address, false)
-                                },
-                                onRequestDelete = { onRequestConversationDelete(conversation.address) },
-                                onRequestPermanentDelete = { onRequestPermanentDelete(conversation.address) },
-                                onClick = { onOpen(conversation.address) },
+                        if (index < filteredConversations.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 16.dp, end = 72.dp),
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                             )
-                            if (index < filteredConversations.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 16.dp, end = 72.dp),
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                )
-                            }
                         }
                     }
                 }
