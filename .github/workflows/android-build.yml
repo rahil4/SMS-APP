@@ -3,7 +3,8 @@ name: Android build
 on:
   push:
     branches:
-      - arena/cd6fd40c-sms-app
+      - main
+      - 'arena/**'
   workflow_dispatch:
     inputs:
       release_version:
