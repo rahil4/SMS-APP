@@ -794,13 +794,7 @@ private fun SmsApp(
                 contentWindowInsets = WindowInsets.navigationBars,
                 topBar = {
                     if (showSearch && selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash) {
-                        SearchTopBar(
-                            query = searchQuery,
-                            searchScope = searchScope,
-                            onQueryChange = { searchQuery = it },
-                            onSearchScopeChange = { searchScope = it },
-                            onClose = ::closeSearch,
-                        )
+                        Spacer(Modifier.height(0.dp))
                     } else {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         TopAppBar(
@@ -1120,6 +1114,9 @@ private fun SmsApp(
                             showSearch = showSearch,
                             searchQuery = searchQuery,
                             searchScope = searchScope,
+                            onSearchQueryChange = { searchQuery = it },
+                            onSearchScopeChange = { searchScope = it },
+                            onCloseSearch = ::closeSearch,
                             messageSearchConversations = messageSearchConversations,
                             isSearchingMessages = isSearchingMessages,
                             messageSearchError = messageSearchError,
@@ -1415,6 +1412,9 @@ private fun InboxScreen(
     showSearch: Boolean,
     searchQuery: String,
     searchScope: Int,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchScopeChange: (Int) -> Unit,
+    onCloseSearch: () -> Unit,
     messageSearchConversations: List<Conversation>,
     isSearchingMessages: Boolean,
     messageSearchError: Boolean,
@@ -1462,19 +1462,30 @@ private fun InboxScreen(
         matchesGroup && matchesQuery
     }
 
-    if (showSearch && searchQuery.isBlank()) {
-        Box(
-            modifier.fillMaxSize().background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("عبارت موردنظر را برای جست‌وجو وارد کنید.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(modifier = modifier) {
+        if (showSearch && !showArchived && !showTrash) {
+            SearchTopBar(
+                query = searchQuery,
+                searchScope = searchScope,
+                onQueryChange = onSearchQueryChange,
+                onSearchScopeChange = onSearchScopeChange,
+                onClose = onCloseSearch,
+            )
         }
-    } else {
-        PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
-        modifier = modifier,
-    ) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (showSearch && searchQuery.isBlank()) {
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("عبارت موردنظر را برای جست‌وجو وارد کنید.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -1708,6 +1719,8 @@ private fun InboxScreen(
             }
         }
     }
+            }
+        }
     }
     editingGroupName?.let { oldName ->
         AlertDialog(
