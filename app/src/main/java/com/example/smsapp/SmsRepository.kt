@@ -112,23 +112,26 @@ internal object SmsRepository {
         val needle = query.trim()
         if (needle.isBlank()) return emptyList()
 
-        val escapedNeedle = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        val selection = "${Telephony.Sms.BODY} LIKE ? ESCAPE '\\'"
         val trashedAddresses = trashedConversationTimes(context).keys
         val archivedAddresses = archivedAddresses(context)
         val pinnedAddresses = pinnedAddresses(context)
         val matchesByAddress = LinkedHashMap<String, Conversation>()
 
+        // SMS providers differ in which SQL expressions they accept in selectionArgs.
+        // Read the ordered history and match in Kotlin so a provider-specific LIKE/ESCAPE
+        // parsing failure cannot silently turn every search into an empty result.
         runCatching {
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 projection,
-                selection,
-                arrayOf("%$escapedNeedle%"),
+                null,
+                null,
                 "${Telephony.Sms.DATE} DESC",
             )?.use { cursor ->
-                var scannedRows = 0
-                while (cursor.moveToNext() && scannedRows++ < 5000 && matchesByAddress.size < 100) {
+                while (cursor.moveToNext() && matchesByAddress.size < 100) {
+                    val body = cursor.getString(2).orEmpty()
+                    if (!body.contains(needle, ignoreCase = true)) continue
+
                     val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: continue
                     val isTrashed = address in trashedAddresses
                     val belongsInCurrentFolder = if (includeDeleted) {
@@ -140,7 +143,7 @@ internal object SmsRepository {
                         matchesByAddress[address] = Conversation(
                             address = address,
                             displayName = lookupContactName(context, address),
-                            lastMessage = cursor.getString(2).orEmpty(),
+                            lastMessage = body,
                             date = cursor.getLong(3),
                             isPinned = address in pinnedAddresses,
                         )
