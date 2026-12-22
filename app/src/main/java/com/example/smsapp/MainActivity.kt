@@ -1802,11 +1802,11 @@ private fun ConversationCard(
                     .padding(horizontal = 12.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     ContactAvatar(
                         displayName = conversation.displayName,
                         address = conversation.address,
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(48.dp),
                         selected = isSelected,
                     )
                     if (conversation.unreadCount > 0) {
@@ -1850,6 +1850,12 @@ private fun ConversationCard(
                             },
                             textAlign = if (isRtlText(conversationTitle)) TextAlign.End else TextAlign.Start,
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            formatConversationTime(conversation.date),
+                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -1861,12 +1867,6 @@ private fun ConversationCard(
                         textAlign = if (isRtlText(conversation.lastMessage)) TextAlign.End else TextAlign.Start,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    formatConversationTime(conversation.date),
-                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
