@@ -92,6 +92,7 @@ internal fun ContactDetails(
     color: Color,
     isMuted: Boolean,
     flags: ConversationFlags,
+    isInTrash: Boolean,
     onCollapse: () -> Unit,
     onToggleMute: () -> Unit,
     onTogglePin: () -> Unit,
@@ -119,7 +120,7 @@ internal fun ContactDetails(
                                 description = if (isMuted) "روشن‌کردن اعلان‌ها" else "بی‌صداکردن گفتگو",
                                 onClick = onToggleMute,
                             )
-                            if (!flags.isTrashed) {
+                            if (!isInTrash) {
                                 HeaderAction(
                                     icon = if (flags.isPinned) AppIcons.PushPinOff else AppIcons.PushPin,
                                     description = if (flags.isPinned) "برداشتن سنجاق" else "سنجاق‌کردن گفتگو",
@@ -128,11 +129,11 @@ internal fun ContactDetails(
                             }
                             HeaderAction(
                                 icon = Icons.Filled.Delete,
-                                description = if (flags.isTrashed) "حذف دائمی" else "انتقال به سطل بازیافت",
+                                description = if (isInTrash) "حذف دائمی" else "انتقال به سطل بازیافت",
                                 onClick = onDelete,
                             )
                             OverflowMenu("گزینه‌های بیشتر", Color.White) { close ->
-                                if (flags.isTrashed) {
+                                if (isInTrash) {
                                     MenuItem("بازیابی گفتگو") { close(); onRestore() }
                                 } else {
                                     MenuItem(if (flags.isArchived) "خارج‌کردن از بایگانی" else "بایگانی گفتگو") { close(); onToggleArchive() }
