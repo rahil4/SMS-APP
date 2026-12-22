@@ -1693,6 +1693,9 @@ private fun isRtlText(value: String): Boolean {
         direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
 }
 
+private fun conversationMessagePreview(message: String): String =
+    message.replace(Regex("\\s+"), " ").trim()
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationCard(
@@ -1858,13 +1861,14 @@ private fun ConversationCard(
                         )
                     }
                     Spacer(Modifier.height(4.dp))
+                    val messagePreview = conversationMessagePreview(conversation.lastMessage)
                     Text(
-                        conversation.lastMessage,
+                        messagePreview,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,
-                        textAlign = if (isRtlText(conversation.lastMessage)) TextAlign.End else TextAlign.Start,
+                        textAlign = if (isRtlText(messagePreview)) TextAlign.End else TextAlign.Start,
                     )
                 }
             }
