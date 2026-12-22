@@ -35,10 +35,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,7 +49,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -61,6 +58,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -88,6 +86,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -106,6 +105,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -114,9 +114,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -126,7 +124,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -135,9 +132,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -151,7 +146,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private var isDefaultSmsApp by mutableStateOf(false)
@@ -381,6 +375,9 @@ class MainActivity : ComponentActivity() {
 
 private data class OutgoingSms(val addresses: List<String>, val body: String, val subscriptionId: Int?)
 
+/** How long the top bar offers to take a delete back, as in Textra. */
+private const val UNDO_DELETE_MILLIS = 20_000L
+
 private val AppColors = darkColorScheme(
     primary = Color(0xFF1976D2),
     onPrimary = Color.White,
@@ -461,6 +458,8 @@ private fun SmsApp(
             var showTrash by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
             var showPermanentDeleteDialog by remember { mutableStateOf(false) }
+            var undoableDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var deleteToast by remember { mutableStateOf<Toast?>(null) }
             var pendingConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
             var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
             var selectedConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -517,6 +516,13 @@ private fun SmsApp(
                 }
             }
 
+            LaunchedEffect(undoableDelete) {
+                if (undoableDelete.isNotEmpty()) {
+                    delay(UNDO_DELETE_MILLIS)
+                    undoableDelete = emptySet()
+                }
+            }
+
             fun closeSearch() {
                 keyboardController?.hide()
                 showSearch = false
@@ -529,6 +535,12 @@ private fun SmsApp(
 
             fun requestRefresh() {
                 isRefreshing = true
+                onRefresh()
+            }
+
+            /** Reading the list again takes a moment, so conversations that leave its folder disappear right away. */
+            fun removeFromList(addresses: Set<String>) {
+                conversations = conversations.filterNot { it.address in addresses }
                 onRefresh()
             }
 
@@ -546,14 +558,25 @@ private fun SmsApp(
                     if (archived) "گفتگو بایگانی شد." else "گفتگو از بایگانی خارج شد.",
                     Toast.LENGTH_SHORT,
                 ).show()
-                requestRefresh()
+                removeFromList(setOf(address))
             }
 
             fun moveConversationsToTrash(addresses: Set<String>) {
                 addresses.forEach { SmsRepository.setConversationDeleted(context, it, deleted = true) }
                 if (selectedAddress in addresses) closeThread()
                 TrashCleanupScheduler.schedule(context)
-                Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG).show()
+                deleteToast = Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG)
+                    .also(Toast::show)
+                undoableDelete = addresses
+                removeFromList(addresses)
+            }
+
+            fun undoDelete() {
+                undoableDelete.forEach { SmsRepository.setConversationDeleted(context, it, deleted = false) }
+                undoableDelete = emptySet()
+                TrashCleanupScheduler.schedule(context)
+                deleteToast?.cancel()
+                Toast.makeText(context, "حذف لغو شد.", Toast.LENGTH_SHORT).show()
                 requestRefresh()
             }
 
@@ -566,7 +589,8 @@ private fun SmsApp(
                 }
                 TrashCleanupScheduler.schedule(context)
                 Toast.makeText(context, "${addresses.size} گفتگو به بخش اصلی بازگردانده شد.", Toast.LENGTH_SHORT).show()
-                requestRefresh()
+                undoableDelete -= addresses
+                removeFromList(addresses)
             }
 
             fun restoreConversation(address: String) = restoreConversationsToMain(setOf(address))
@@ -578,11 +602,12 @@ private fun SmsApp(
                     if (archived) "${addresses.size} گفتگو بایگانی شد." else "${addresses.size} گفتگو از بایگانی خارج شد.",
                     Toast.LENGTH_SHORT,
                 ).show()
-                requestRefresh()
+                removeFromList(addresses)
             }
 
             fun permanentlyDeleteConversations(addresses: Set<String>) {
                 if (selectedAddress in addresses) closeThread()
+                undoableDelete -= addresses
                 scope.launch {
                     try {
                         val count = withContext(Dispatchers.IO) {
@@ -1056,6 +1081,7 @@ private fun SmsApp(
                                     Icon(Icons.Filled.Delete, contentDescription = "حذف پیام‌های انتخاب‌شده")
                                 }
                             } else if (!showSettings) {
+                                if (undoableDelete.isNotEmpty()) UndoDeleteButton(::undoDelete)
                                 IconButton(onClick = ::toggleSearch) {
                                     Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
                                 }
@@ -1230,6 +1256,13 @@ private fun SmsApp(
                         )
                     }
                     else -> {
+                        // Results of a finished search, without those that have moved to another folder since.
+                        val searchResults = remember(messageSearchConversations, refreshToken, showArchived, showTrash) {
+                            messageSearchConversations.filter { result ->
+                                val flags = SmsRepository.conversationFlags(context, result.address)
+                                flags.isTrashed == showTrash && (showTrash || flags.isArchived == showArchived)
+                            }
+                        }
                         InboxScreen(
                             isDefaultSmsApp = isDefaultSmsApp,
                             hasContactsPermission = hasContactsPermission,
@@ -1247,7 +1280,7 @@ private fun SmsApp(
                             onSearchQueryChange = { searchQuery = it },
                             onSearchScopeChange = { searchScope = it },
                             onCloseSearch = ::closeSearch,
-                            messageSearchConversations = messageSearchConversations,
+                            messageSearchConversations = searchResults,
                             isSearchingMessages = isSearchingMessages,
                             messageSearchError = messageSearchError,
                             onRefresh = ::requestRefresh,
@@ -1256,6 +1289,7 @@ private fun SmsApp(
                             onRequestContactsPermission = onRequestContactsPermission,
                             onArchiveConversation = ::setArchived,
                             onMoveToTrash = ::moveConversationToTrash,
+                            onUndoDelete = if (undoableDelete.isEmpty()) null else ::undoDelete,
                             onTogglePinConversation = { address, pinned ->
                                 SmsRepository.setConversationPinned(context, address, pinned)
                                 requestRefresh()
@@ -1502,6 +1536,7 @@ private fun SearchTopBar(
     searchScope: Int,
     onQueryChange: (String) -> Unit,
     onSearchScopeChange: (Int) -> Unit,
+    onUndoDelete: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1529,6 +1564,7 @@ private fun SearchTopBar(
                     fontWeight = FontWeight.Light,
                 )
                 Spacer(Modifier.weight(1f))
+                if (onUndoDelete != null) UndoDeleteButton(onUndoDelete)
                 IconButton(onClick = onClose) {
                     Icon(Icons.Filled.Close, contentDescription = "Close search", tint = Color.White, modifier = Modifier.size(30.dp))
                 }
@@ -1591,6 +1627,13 @@ private fun SearchTopBar(
     }
 }
 
+@Composable
+private fun UndoDeleteButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(AppIcons.Undo, contentDescription = "لغو حذف گفتگو", tint = Color.White)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InboxScreen(
@@ -1619,6 +1662,7 @@ private fun InboxScreen(
     onRequestContactsPermission: () -> Unit,
     onArchiveConversation: (String, Boolean) -> Unit,
     onMoveToTrash: (String) -> Unit,
+    onUndoDelete: (() -> Unit)?,
     onTogglePinConversation: (String, Boolean) -> Unit,
     onRestoreConversation: (String) -> Unit,
     onRequestConversationDelete: (String) -> Unit,
@@ -1650,6 +1694,10 @@ private fun InboxScreen(
         }
         matchesQuery
     }
+    val sidePadding = if (showSearch) 14.dp else 8.dp
+    // Only one row is pulled aside at a time. Pulling another one, scrolling and changing the list close it.
+    var swipedAddress by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(showArchived, showTrash, isSelectingConversations) { swipedAddress = null }
 
     Column(modifier = modifier) {
         if (showSearch && !showArchived && !showTrash) {
@@ -1658,6 +1706,7 @@ private fun InboxScreen(
                 searchScope = searchScope,
                 onQueryChange = onSearchQueryChange,
                 onSearchScopeChange = onSearchScopeChange,
+                onUndoDelete = onUndoDelete,
                 onClose = onCloseSearch,
             )
         }
@@ -1675,18 +1724,22 @@ private fun InboxScreen(
                     onRefresh = onRefresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
+        val listState = rememberLazyListState()
+        LaunchedEffect(listState) {
+            snapshotFlow { listState.isScrollInProgress }.collect { isScrolling -> if (isScrolling) swipedAddress = null }
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(horizontal = if (showSearch) 14.dp else 8.dp),
+                .background(MaterialTheme.colorScheme.background),
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
             if (!showSearch && availableUpdate != null) {
                 item(key = "available-update") {
                     Card(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = sidePadding).padding(bottom = 10.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                         shape = RoundedCornerShape(20.dp),
                     ) {
@@ -1723,7 +1776,7 @@ private fun InboxScreen(
             if (!showSearch && !isDefaultSmsApp) {
                 item(key = "default-sms-prompt") {
                     Card(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = sidePadding).padding(top = 8.dp, bottom = 10.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                         shape = RoundedCornerShape(24.dp),
                     ) {
@@ -1743,7 +1796,7 @@ private fun InboxScreen(
                 if (!hasContactsPermission) {
                     item(key = "contacts-permission-prompt") {
                         Card(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = sidePadding).padding(bottom = 10.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             shape = RoundedCornerShape(18.dp),
                         ) {
@@ -1762,7 +1815,7 @@ private fun InboxScreen(
                 loadError != null -> item(key = "conversation-error") { EmptyMessage(loadError) }
                 filteredConversations.isEmpty() && searchQuery.isNotBlank() && isSearchingMessages -> item(key = "search-in-progress") {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = 28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -1791,28 +1844,61 @@ private fun InboxScreen(
                     key = { _, conversation -> "conversation-${conversation.address}" },
                 ) { index, conversation ->
                     Column(modifier = Modifier) {
-                        ConversationCard(
-                            conversation = conversation,
-                            isArchived = showArchived,
-                            isTrash = showTrash,
-                            isSelected = conversation.address in selectedConversationAddresses,
-                            isSelecting = isSelectingConversations,
-                            onBeginSelection = { onBeginSelection(conversation.address) },
-                            onArchive = { onArchiveConversation(conversation.address, !showArchived) },
-                            onMoveToTrash = { onMoveToTrash(conversation.address) },
-                            onTogglePin = { onTogglePinConversation(conversation.address, !conversation.isPinned) },
-                            onRestore = { onRestoreConversation(conversation.address) },
-                            onRestoreToMain = {
-                                if (showTrash) onRestoreConversation(conversation.address)
-                                else onArchiveConversation(conversation.address, false)
+                        val address = conversation.address
+                        val isSwiped = swipedAddress == address
+                        SwipeRow(
+                            isOpen = isSwiped,
+                            onOpenChange = { isOpen ->
+                                if (isOpen) swipedAddress = address else if (swipedAddress == address) swipedAddress = null
                             },
-                            onRequestDelete = { onRequestConversationDelete(conversation.address) },
-                            onRequestPermanentDelete = { onRequestPermanentDelete(conversation.address) },
-                            onClick = { onOpen(conversation.address) },
-                        )
+                            enabled = !isSelectingConversations,
+                            leftBar = if (showTrash) null else {
+                                {
+                                    DeleteBar(address, isSwiped) {
+                                        swipedAddress = null
+                                        onMoveToTrash(address)
+                                    }
+                                }
+                            },
+                            rightBar = when {
+                                showArchived || showTrash -> {
+                                    {
+                                        ActionBar(AppIcons.Undo, "بازگردانی به صندوق پیام‌ها") {
+                                            swipedAddress = null
+                                            if (showTrash) onRestoreConversation(address) else onArchiveConversation(address, false)
+                                        }
+                                    }
+                                }
+                                isCallable(address) -> {
+                                    {
+                                        ActionBar(Icons.Filled.Call, "تماس") {
+                                            swipedAddress = null
+                                            context.dial(address)
+                                        }
+                                    }
+                                }
+                                else -> null
+                            },
+                        ) {
+                            ConversationCard(
+                                conversation = conversation,
+                                isArchived = showArchived,
+                                isTrash = showTrash,
+                                isSelected = address in selectedConversationAddresses,
+                                isSelecting = isSelectingConversations,
+                                sidePadding = sidePadding,
+                                onBeginSelection = { onBeginSelection(address) },
+                                onArchive = { onArchiveConversation(address, !showArchived) },
+                                onTogglePin = { onTogglePinConversation(address, !conversation.isPinned) },
+                                onRestore = { onRestoreConversation(address) },
+                                onRequestDelete = { onRequestConversationDelete(address) },
+                                onRequestPermanentDelete = { onRequestPermanentDelete(address) },
+                                onClick = { if (isSwiped) swipedAddress = null else onOpen(address) },
+                            )
+                        }
                         if (index < filteredConversations.lastIndex) {
                             HorizontalDivider(
-                                modifier = Modifier.padding(start = 16.dp, end = 72.dp),
+                                modifier = Modifier.padding(horizontal = sidePadding).padding(start = 16.dp, end = 72.dp),
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                             )
                         }
@@ -1949,20 +2035,15 @@ private fun ConversationCard(
     isTrash: Boolean,
     isSelected: Boolean,
     isSelecting: Boolean,
+    sidePadding: Dp,
     onBeginSelection: () -> Unit,
     onArchive: () -> Unit,
-    onMoveToTrash: () -> Unit,
     onTogglePin: () -> Unit,
     onRestore: () -> Unit,
-    onRestoreToMain: () -> Unit,
     onRequestDelete: () -> Unit,
     onRequestPermanentDelete: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(0.dp)
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val swipeOffset = remember(conversation.address) { Animatable(0f) }
     var menuExpanded by remember(conversation.address) { mutableStateOf(false) }
     val originalViewConfiguration = LocalViewConfiguration.current
     val threeSecondViewConfiguration = remember(originalViewConfiguration) {
@@ -1971,83 +2052,20 @@ private fun ConversationCard(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape)) {
-        val rowWidthPx = with(density) { maxWidth.toPx() }
-        val revealWidth = rowWidthPx * 0.30f
-        val drag = swipeOffset.value
-        val revealedProgress = (kotlin.math.abs(drag) / revealWidth).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .absoluteOffset {
-                        val horizontalShift = if (drag < 0f) {
-                            rowWidthPx / 2f + drag / 2f
-                        } else {
-                            -rowWidthPx / 2f + drag / 2f
-                        }
-                        IntOffset(horizontalShift.roundToInt(), 0)
-                    }
-                    .graphicsLayer { alpha = revealedProgress },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (drag < 0f && (isArchived || isTrash)) {
-                    Text("↩", fontSize = 27.sp, color = Color(0xFFFFD54F))
-                } else if (drag < 0f) {
-                    ArchiveGlyph(tint = Color(0xFFFFD54F), modifier = Modifier.size(25.dp))
-                } else {
-                    TrashGlyph(tint = Color(0xFFFF6B6B), modifier = Modifier.size(25.dp))
-                }
-            }
-        }
+    Box(Modifier.fillMaxWidth()) {
         CompositionLocalProvider(
             LocalViewConfiguration provides threeSecondViewConfiguration,
             LocalLayoutDirection provides LayoutDirection.Ltr,
         ) {
             Row(
                 modifier = Modifier
-                    .absoluteOffset { IntOffset(swipeOffset.value.roundToInt(), 0) }
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surface, shape)
-                    .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-                    .then(
-                        if (isSelecting) Modifier else Modifier.pointerInput(conversation.address, isArchived, isTrash, revealWidth) {
-                            detectHorizontalDragGestures(
-                                onHorizontalDrag = { change, dragAmount ->
-                                    val nextOffset = swipeOffset.value + dragAmount
-                                    val maxOffset = if (isTrash) 0f else revealWidth
-                                    change.consume()
-                                    scope.launch {
-                                        swipeOffset.snapTo(nextOffset.coerceIn(-revealWidth, maxOffset))
-                                    }
-                                },
-                                onDragEnd = {
-                                    scope.launch {
-                                        when {
-                                            swipeOffset.value <= -revealWidth -> {
-                                                swipeOffset.animateTo(-revealWidth, tween(160))
-                                                if (isArchived || isTrash) onRestoreToMain() else onArchive()
-                                            }
-                                            swipeOffset.value >= revealWidth && !isTrash -> {
-                                                swipeOffset.animateTo(revealWidth, tween(160))
-                                                onMoveToTrash()
-                                            }
-                                            else -> swipeOffset.animateTo(0f, tween(200))
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    scope.launch { swipeOffset.animateTo(0f, tween(200)) }
-                                },
-                            )
-                        },
-                    )
+                    .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
                     .combinedClickable(
                         onClick = onClick,
                         onLongClick = { if (!isSelecting) menuExpanded = true },
                     )
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                    .padding(horizontal = 12.dp + sidePadding, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -2566,7 +2584,7 @@ private fun RecipientContactPhoto(contact: RecipientContact, modifier: Modifier 
 
 @Composable
 private fun EmptyMessage(message: String) {
-    Box(Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 28.dp), contentAlignment = Alignment.Center) {
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
