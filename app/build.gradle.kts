@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.smsapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 48
-        versionName = "0.1.47"
+        versionCode = 50
+        versionName = "0.1.49"
     }
 
     signingConfigs {

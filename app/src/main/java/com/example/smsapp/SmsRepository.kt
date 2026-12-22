@@ -13,6 +13,7 @@ import android.provider.ContactsContract
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import java.text.Normalizer
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -49,9 +50,11 @@ internal data class SmsItem(
     val body: String,
     val date: Long,
     val type: Int,
+    val subscriptionId: Int?,
 ) {
+    // Queued and failed messages were written here too, so everything outside the inbox is ours.
     val isOutgoing: Boolean
-        get() = type == Telephony.Sms.MESSAGE_TYPE_SENT || type == Telephony.Sms.MESSAGE_TYPE_OUTBOX
+        get() = type != Telephony.Sms.MESSAGE_TYPE_INBOX
 }
 
 internal data class Conversation(
@@ -61,6 +64,12 @@ internal data class Conversation(
     val date: Long,
     val unreadCount: Int = 0,
     val isPinned: Boolean = false,
+)
+
+internal data class ConversationFlags(
+    val isPinned: Boolean,
+    val isArchived: Boolean,
+    val isTrashed: Boolean,
 )
 
 internal object SmsRepository {
@@ -244,6 +253,12 @@ internal object SmsRepository {
         ?.toSet()
         .orEmpty()
 
+    fun conversationFlags(context: Context, address: String) = ConversationFlags(
+        isPinned = address in pinnedAddresses(context),
+        isArchived = address in archivedAddresses(context),
+        isTrashed = address in trashedConversationTimes(context),
+    )
+
     fun setConversationPinned(context: Context, address: String, pinned: Boolean) {
         if (address.isBlank()) return
         val addresses = pinnedAddresses(context).toMutableSet()
@@ -303,12 +318,27 @@ internal object SmsRepository {
         }
     }
 
+    fun lookupContactUri(context: Context, number: String): Uri? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        return context.contentResolver.query(
+            Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+            arrayOf(ContactsContract.PhoneLookup._ID, ContactsContract.PhoneLookup.LOOKUP_KEY),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) ContactsContract.Contacts.getLookupUri(cursor.getLong(0), cursor.getString(1)) else null
+        }
+    }
+
     fun loadThread(context: Context, address: String): List<SmsItem> {
         markConversationRead(context, address)
         val items = mutableListOf<SmsItem>()
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
-            projection,
+            projection + Telephony.Sms.SUBSCRIPTION_ID,
             "${Telephony.Sms.ADDRESS} = ?",
             arrayOf(address),
             "${Telephony.Sms.DATE} DESC",
@@ -321,6 +351,7 @@ internal object SmsRepository {
                     body = cursor.getString(2).orEmpty(),
                     date = cursor.getLong(3),
                     type = cursor.getInt(4),
+                    subscriptionId = cursor.getInt(6).takeIf { !cursor.isNull(6) && it >= 0 },
                 )
             }
         }
@@ -329,6 +360,16 @@ internal object SmsRepository {
 
     private fun markConversationRead(context: Context, address: String) {
         if (address.isBlank()) return
+        // The open thread reloads whenever the provider reports a change. Writing only when something
+        // is unread keeps a provider that also reports empty updates from reloading it forever.
+        val hasUnread = context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(BaseColumns._ID),
+            "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.READ} = 0",
+            arrayOf(address),
+            null,
+        )?.use { it.moveToFirst() } ?: false
+        if (!hasUnread) return
         val values = ContentValues().apply {
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
@@ -358,11 +399,11 @@ internal object SmsRepository {
     }
 
     @SuppressLint("MissingPermission")
-    fun send(context: Context, address: String, body: String) {
+    fun send(context: Context, address: String, body: String, subscriptionId: Int? = null) {
         require(address.isNotBlank()) { "شمارهٔ گیرنده را وارد کنید." }
         require(body.isNotBlank()) { "متن پیام خالی است." }
 
-        val smsManager = smsManager(context)
+        val smsManager = smsManager(context, subscriptionId)
         val parts = smsManager.divideMessage(body)
         val sentIntents = ArrayList<PendingIntent>(parts.size)
         val deliveryIntents = ArrayList<PendingIntent>(parts.size)
@@ -394,6 +435,10 @@ internal object SmsRepository {
             put(Telephony.Sms.DATE, System.currentTimeMillis())
             put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
             put(Telephony.Sms.READ, 1)
+            val usedSubscriptionId = subscriptionId ?: SmsManager.getDefaultSmsSubscriptionId()
+            if (usedSubscriptionId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                put(Telephony.Sms.SUBSCRIPTION_ID, usedSubscriptionId)
+            }
         }
         try {
             context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
@@ -403,12 +448,14 @@ internal object SmsRepository {
         }
     }
 
+    /** The manager for one SIM, or the system default when no SIM is given. */
     @SuppressLint("MissingPermission")
-    private fun smsManager(context: Context): SmsManager =
+    private fun smsManager(context: Context, subscriptionId: Int? = null): SmsManager =
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
+            val manager = context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
+            if (subscriptionId == null) manager else manager.createForSubscriptionId(subscriptionId)
         } else {
             @Suppress("DEPRECATION")
-            SmsManager.getDefault()
+            if (subscriptionId == null) SmsManager.getDefault() else SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
         }
 }
