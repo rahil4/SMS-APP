@@ -1687,10 +1687,14 @@ private fun avatarInitials(displayName: String?): String {
 }
 
 private fun isRtlText(value: String): Boolean {
-    val firstCharacter = value.firstOrNull() ?: return false
-    val direction = Character.getDirectionality(firstCharacter)
-    return direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
-        direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+    for (character in value) {
+        when (Character.getDirectionality(character)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+        }
+    }
+    return false
 }
 
 private fun conversationMessagePreview(message: String): String =
@@ -1864,13 +1868,16 @@ private fun ConversationCard(
                     }
                     Spacer(Modifier.height(4.dp))
                     val messagePreview = conversationMessagePreview(conversation.lastMessage)
+                    val messagePreviewIsRtl = isRtlText(messagePreview)
                     Text(
                         messagePreview,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = if (isRtlText(messagePreview)) TextAlign.End else TextAlign.Start,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            textDirection = if (messagePreviewIsRtl) TextDirection.Rtl else TextDirection.Ltr,
+                        ),
+                        textAlign = if (messagePreviewIsRtl) TextAlign.End else TextAlign.Start,
                     )
                 }
             }
