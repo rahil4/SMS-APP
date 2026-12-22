@@ -93,6 +93,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -158,7 +159,7 @@ class MainActivity : ComponentActivity() {
     private var refreshToken by mutableIntStateOf(0)
     private var incomingAddress by mutableStateOf<String?>(null)
     private var pickedContact by mutableStateOf<Pair<String, String?>?>(null)
-    private var pendingSms by mutableStateOf<Pair<String, String>?>(null)
+    private var pendingSms by mutableStateOf<Pair<List<String>, String>?>(null)
     private var pendingInstallerFile: File? = null
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -180,7 +181,7 @@ class MainActivity : ComponentActivity() {
         val canSend = listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
             .all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         if (canSend) sendNow(queued.first, queued.second)
-        else toast("برای ارسال چندبخشی پیامک، اجازهٔ ارسال پیام و وضعیت تلفن لازم است.")
+        else toast("برای ارسال پیامک، اجازهٔ ارسال پیام و وضعیت تلفن لازم است.")
     }
 
     private val contactsPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -315,7 +316,12 @@ class MainActivity : ComponentActivity() {
         contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
     }
 
-    private fun sendMessage(address: String, body: String) {
+    private fun sendMessage(addresses: List<String>, body: String) {
+        val recipients = addresses.map(String::trim).filter(String::isNotBlank).distinct()
+        if (recipients.isEmpty()) {
+            toast("حداقل یک گیرنده انتخاب کنید.")
+            return
+        }
         // SmsManager's carrier-aware segmentation may query SIM group information (GID1),
         // which Android protects with READ_PHONE_STATE on some devices.
         updateDefaultRole()
@@ -324,20 +330,20 @@ class MainActivity : ComponentActivity() {
                 ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
             }
         ) {
-            pendingSms = address to body
-            toast("برای ارسال پیامک‌های چندبخشی، اجازهٔ پیامک و وضعیت تلفن را تأیید کنید.")
+            pendingSms = recipients to body
+            toast("برای ارسال پیامک، اجازهٔ پیامک و وضعیت تلفن را تأیید کنید.")
             val missingPermissions = requiredPermissions.filter {
                 ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
             }
             smsPermissionsLauncher.launch(missingPermissions.toTypedArray())
             return
         }
-        sendNow(address, body)
+        sendNow(recipients, body)
     }
 
-    private fun sendNow(address: String, body: String) {
+    private fun sendNow(addresses: List<String>, body: String) {
         try {
-            SmsRepository.send(this, address, body)
+            addresses.forEach { address -> SmsRepository.send(this, address, body) }
             refreshToken++
         } catch (error: Exception) {
             toast(error.message ?: "ارسال پیامک ممکن نشد.")
@@ -379,7 +385,7 @@ private fun SmsApp(
     onRequestContactsPermission: () -> Unit,
     onSetPickedContact: (Pair<String, String?>) -> Unit,
     onClearPickedContact: () -> Unit,
-    onSendMessage: (String, String) -> Unit,
+    onSendMessage: (List<String>, String) -> Unit,
     onInstallDownloadedUpdate: (File) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -390,9 +396,12 @@ private fun SmsApp(
             var selectedAddress by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
             var composingNew by rememberSaveable { mutableStateOf(false) }
             var showRecipientPicker by rememberSaveable { mutableStateOf(false) }
-            var recipientPickerTab by rememberSaveable { mutableIntStateOf(1) }
+            var recipientPickerTab by rememberSaveable { mutableIntStateOf(2) }
             var recipientSearch by rememberSaveable { mutableStateOf("") }
             var selectedContactGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+            var selectedRecipients by remember { mutableStateOf(emptyList<RecipientContact>()) }
+            var showAddRecipientNumberDialog by rememberSaveable { mutableStateOf(false) }
+            var addRecipientNumber by rememberSaveable { mutableStateOf("") }
             var newMessageDraftId by rememberSaveable { mutableIntStateOf(0) }
             var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
             var thread by remember { mutableStateOf(emptyList<SmsItem>()) }
@@ -644,11 +653,13 @@ private fun SmsApp(
 
             fun handleAppBack() {
                 when {
+                    showAddRecipientNumberDialog -> showAddRecipientNumberDialog = false
                     showRecipientPicker -> {
                         keyboardController?.hide()
                         showRecipientPicker = false
                         recipientSearch = ""
                         selectedContactGroupId = null
+                        if (!composingNew) selectedRecipients = emptyList()
                     }
                     showDeleteSelectionDialog -> showDeleteSelectionDialog = false
                     showConversationDeleteDialog -> showConversationDeleteDialog = false
@@ -669,6 +680,7 @@ private fun SmsApp(
                     selectedAddress != null || composingNew -> {
                         selectedAddress = null
                         composingNew = false
+                        selectedRecipients = emptyList()
                         onClearPickedContact()
                         requestRefresh()
                     }
@@ -684,7 +696,7 @@ private fun SmsApp(
             }
 
             BackHandler(
-                enabled = showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
+                enabled = showAddRecipientNumberDialog || showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
                     showCreateGroupDialog || showAssignGroupDialog || selectedMessageIds.isNotEmpty() ||
                     isSelectingConversations || showSearch || showRecipientPicker || showSettings || showArchived || showTrash ||
                     selectedAddress != null || composingNew,
@@ -796,7 +808,7 @@ private fun SmsApp(
                         TopAppBar(
                         title = {
                             when {
-                                showRecipientPicker -> Text("انتخاب گیرندگان", fontSize = 25.sp, fontWeight = FontWeight.Normal)
+                                showRecipientPicker -> Text("گیرندگان", fontSize = 25.sp, fontWeight = FontWeight.Normal)
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 isSelectingConversations -> Text("${selectedConversationAddresses.size} گفتگو انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
@@ -811,17 +823,21 @@ private fun SmsApp(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    val avatarAddress = selectedAddress ?: pickedContact?.first.orEmpty()
+                                    val firstRecipient = selectedRecipients.firstOrNull()
+                                    val avatarAddress = selectedAddress ?: firstRecipient?.number ?: pickedContact?.first.orEmpty()
                                     val avatarName = if (selectedAddress != null) {
                                         threadContactName
                                     } else {
-                                        pickedContact?.second ?: "پیام جدید"
+                                        firstRecipient?.name ?: pickedContact?.second ?: "پیام جدید"
                                     }
                                     ContactAvatar(avatarName, avatarAddress, Modifier.size(40.dp))
                                     Column {
                                         Text(
-                                            if (selectedAddress != null) threadContactName ?: selectedAddress!!
-                                            else pickedContact?.second ?: "پیام جدید",
+                                            when {
+                                                selectedAddress != null -> threadContactName ?: selectedAddress!!
+                                                selectedRecipients.size > 1 -> "${selectedRecipients.size} گیرنده"
+                                                else -> firstRecipient?.name ?: pickedContact?.second ?: "پیام جدید"
+                                            },
                                             fontWeight = FontWeight.Bold,
                                             style = if (selectedAddress != null && threadContactName == null) {
                                                 MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr)
@@ -831,7 +847,8 @@ private fun SmsApp(
                                         )
                                         val subtitle = when {
                                             selectedAddress != null -> selectedAddress
-                                            composingNew -> pickedContact?.first
+                                            composingNew && selectedRecipients.size == 1 -> selectedRecipients.first().number
+                                            composingNew && selectedRecipients.isEmpty() -> pickedContact?.first
                                             else -> null
                                         }
                                         if (!subtitle.isNullOrBlank()) {
@@ -864,12 +881,19 @@ private fun SmsApp(
                         actions = {
                             if (showRecipientPicker) {
                                 IconButton(onClick = {
+                                    addRecipientNumber = recipientSearch.trim()
+                                    showAddRecipientNumberDialog = true
+                                }) {
+                                    Icon(Icons.Filled.PersonAdd, contentDescription = "افزودن شماره یا گیرنده")
+                                }
+                                IconButton(onClick = {
                                     keyboardController?.hide()
                                     showRecipientPicker = false
                                     recipientSearch = ""
                                     selectedContactGroupId = null
+                                    if (!composingNew) selectedRecipients = emptyList()
                                 }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "بستن انتخاب مخاطب")
+                                    Icon(Icons.Filled.Close, contentDescription = "بستن انتخاب گیرندگان")
                                 }
                             } else if (isSelectingConversations) {
                                 val canAct = selectedConversationAddresses.isNotEmpty()
@@ -980,13 +1004,18 @@ private fun SmsApp(
                 },
                 floatingActionButtonPosition = FabPosition.Start,
                 floatingActionButton = {
-                    if (selectedAddress == null && !composingNew && !showSettings && !showSearch && !showArchived && !showTrash && !isSelectingConversations) {
+                    if (selectedAddress == null && !composingNew && !showRecipientPicker && !showSettings && !showSearch && !showArchived && !showTrash && !isSelectingConversations) {
                         FloatingActionButton(
                             onClick = {
                                 closeSearch()
                                 onClearPickedContact()
+                                selectedRecipients = emptyList()
+                                recipientSearch = ""
+                                recipientPickerTab = 2
+                                selectedContactGroupId = null
                                 newMessageDraftId++
-                                composingNew = true
+                                composingNew = false
+                                showRecipientPicker = true
                             },
                             modifier = Modifier.size(64.dp),
                             shape = CircleShape,
@@ -1010,14 +1039,48 @@ private fun SmsApp(
                             selectedGroupId = selectedContactGroupId,
                             onGroupSelected = { selectedContactGroupId = it },
                             onRequestContactsPermission = onRequestContactsPermission,
-                            onSelectContact = { contact ->
-                                keyboardController?.hide()
-                                onSetPickedContact(contact.number to contact.name)
-                                showRecipientPicker = false
-                                recipientSearch = ""
-                                selectedContactGroupId = null
+                            selectedRecipients = selectedRecipients,
+                            onToggleRecipient = { contact ->
+                                val key = recipientNumberKey(contact.number)
+                                selectedRecipients = if (selectedRecipients.any { recipientNumberKey(it.number) == key }) {
+                                    selectedRecipients.filterNot { recipientNumberKey(it.number) == key }
+                                } else {
+                                    selectedRecipients + contact
+                                }
+                            },
+                            onAddPhoneNumber = { rawNumber ->
+                                val number = normalizePhoneNumber(rawNumber)
+                                if (number == null) {
+                                    Toast.makeText(context, "شمارهٔ تلفن معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val key = recipientNumberKey(number)
+                                    if (selectedRecipients.none { recipientNumberKey(it.number) == key }) {
+                                        selectedRecipients = selectedRecipients + RecipientContact(
+                                            rowId = "manual:$number",
+                                            contactId = "",
+                                            name = number,
+                                            number = number,
+                                            phoneType = "شماره",
+                                            photoUri = null,
+                                            isFavorite = false,
+                                        )
+                                    }
+                                    showAddRecipientNumberDialog = false
+                                }
+                            },
+                            onContinue = {
+                                val firstRecipient = selectedRecipients.firstOrNull()
+                                if (firstRecipient != null) {
+                                    keyboardController?.hide()
+                                    onSetPickedContact(firstRecipient.number to firstRecipient.name)
+                                    composingNew = true
+                                    showRecipientPicker = false
+                                    recipientSearch = ""
+                                    selectedContactGroupId = null
+                                }
                             },
                             modifier = Modifier.fillMaxSize().padding(padding),
+
                         )
                     }
                     showSettings -> {
@@ -1037,20 +1100,31 @@ private fun SmsApp(
                             address = selectedAddress,
                             draftId = newMessageDraftId,
                             items = thread,
-                            pickedContact = pickedContact,
+                            selectedRecipients = selectedRecipients,
                             selectedMessageIds = selectedMessageIds,
-                            onPickContact = { showRecipientPicker = true },
+                            onPickContact = {
+                                recipientPickerTab = 2
+                                showRecipientPicker = true
+                            },
+                            onRemoveRecipient = { number ->
+                                val key = recipientNumberKey(number)
+                                selectedRecipients = selectedRecipients.filterNot { recipientNumberKey(it.number) == key }
+                                if (selectedRecipients.isEmpty()) onClearPickedContact()
+                                else onSetPickedContact(selectedRecipients.first().number to selectedRecipients.first().name)
+                            },
                             onToggleMessageSelection = ::toggleMessageSelection,
                             onLongPressMessage = { messageId ->
                                 if (messageId !in selectedMessageIds) {
                                     selectedMessageIds = selectedMessageIds + messageId
                                 }
                             },
-                            onSend = { address, body ->
-                                onSendMessage(address, body)
-                                if (selectedAddress == null) {
-                                    selectedAddress = address
+                            onSend = { addresses, body ->
+                                onSendMessage(addresses, body)
+                                if (selectedAddress == null && addresses.size == 1) {
+                                    selectedAddress = addresses.first()
                                     composingNew = false
+                                    selectedRecipients = emptyList()
+                                    onClearPickedContact()
                                 }
                                 scope.launch {
                                     kotlinx.coroutines.delay(700)
@@ -1119,6 +1193,28 @@ private fun SmsApp(
                         )
                     }
                 }
+            }
+            if (showAddRecipientNumberDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAddRecipientNumberDialog = false },
+                    title = { Text("افزودن شمارهٔ گیرنده") },
+                    text = {
+                        OutlinedTextField(
+                            value = addRecipientNumber,
+                            onValueChange = { addRecipientNumber = it },
+                            label = { Text("شمارهٔ تلفن") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                            singleLine = true,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { onAddPhoneNumber(addRecipientNumber) }) { Text("افزودن") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showAddRecipientNumberDialog = false }) { Text("لغو") }
+                    },
+                )
             }
             if (showDeleteSelectionDialog) {
                 AlertDialog(
@@ -1996,6 +2092,23 @@ private data class RecipientContactGroup(
     val contactIds: Set<String>,
 )
 
+private fun normalizePhoneNumber(raw: String): String? {
+    val normalized = StringBuilder()
+    for (character in raw.trim()) {
+        val digit = Character.digit(character, 10)
+        when {
+            digit in 0..9 -> normalized.append(('0'.code + digit).toChar())
+            character == '+' && normalized.isEmpty() -> normalized.append('+')
+            character.isWhitespace() || character in "-()." -> Unit
+            else -> return null
+        }
+    }
+    return normalized.toString().takeIf { it.count(Char::isDigit) in 4..20 }
+}
+
+private fun recipientNumberKey(number: String): String =
+    normalizePhoneNumber(number)?.filter(Char::isDigit) ?: number.filter(Char::isDigit)
+
 private fun loadRecipientContacts(context: android.content.Context): List<RecipientContact> {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
         return emptyList()
@@ -2126,7 +2239,10 @@ private fun RecipientPickerScreen(
     selectedGroupId: String?,
     onGroupSelected: (String?) -> Unit,
     onRequestContactsPermission: () -> Unit,
-    onSelectContact: (RecipientContact) -> Unit,
+    selectedRecipients: List<RecipientContact>,
+    onToggleRecipient: (RecipientContact) -> Unit,
+    onAddPhoneNumber: (String) -> Unit,
+    onContinue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -2149,10 +2265,13 @@ private fun RecipientPickerScreen(
         }
     }
 
+    val selectedRecipientKeys = remember(selectedRecipients) {
+        selectedRecipients.mapTo(mutableSetOf()) { recipientNumberKey(it.number) }
+    }
     val visibleContacts = remember(contacts, groups, selectedTab, selectedGroupId, query) {
         val groupIds = groups.firstOrNull { it.id == selectedGroupId }?.contactIds
         contacts.filter { contact ->
-            val inTab = when (selectedTab) {
+            val inTab = query.isNotBlank() || when (selectedTab) {
                 2 -> contact.isFavorite
                 0 -> selectedGroupId != null && contact.contactId in groupIds.orEmpty()
                 else -> true
@@ -2269,10 +2388,33 @@ private fun RecipientPickerScreen(
                             }
                         }
                         items(list, key = { it.rowId }) { contact ->
-                            RecipientContactRow(contact = contact, onClick = { onSelectContact(contact) })
+                            RecipientContactRow(
+                                contact = contact,
+                                selected = recipientNumberKey(contact.number) in selectedRecipientKeys,
+                                onClick = { onToggleRecipient(contact) },
+                            )
                         }
                     }
                 }
+            }
+        }
+        if (selectedRecipients.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF111111)).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${selectedRecipients.size} گیرنده انتخاب شد", color = Color.White)
+                    Text(
+                        selectedRecipients.joinToString("، ") { it.name.ifBlank { it.number } },
+                        color = Color(0xFF9E9E9E),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(onClick = onContinue) { Text("ادامه") }
             }
         }
         }
@@ -2287,7 +2429,7 @@ private fun RecipientPickerEmpty(message: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun RecipientContactRow(contact: RecipientContact, onClick: () -> Unit) {
+private fun RecipientContactRow(contact: RecipientContact, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2308,8 +2450,13 @@ private fun RecipientContactRow(contact: RecipientContact, onClick: () -> Unit) 
         }
         Spacer(Modifier.width(14.dp))
         Box(
-            Modifier.size(22.dp).border(2.dp, Color(0xFF00C853), CircleShape),
-        )
+            Modifier
+                .size(24.dp)
+                .then(if (selected) Modifier.background(Color(0xFF00C853), CircleShape) else Modifier.border(2.dp, Color(0xFF00C853), CircleShape)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (selected) "✓" else "+", color = if (selected) Color.White else Color(0xFF00C853), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -2338,24 +2485,46 @@ private fun RecipientContactPhoto(contact: RecipientContact, modifier: Modifier 
 }
 
 @Composable
+private fun SelectedRecipientChip(recipient: RecipientContact, onRemove: () -> Unit) {
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                recipient.name.ifBlank { recipient.number },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "×",
+                modifier = Modifier.clickable(onClick = onRemove).padding(horizontal = 4.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 18.sp,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ThreadScreen(
     address: String?,
     draftId: Int,
     items: List<SmsItem>,
-    pickedContact: Pair<String, String?>?,
+    selectedRecipients: List<RecipientContact>,
     selectedMessageIds: Set<Long>,
     onPickContact: () -> Unit,
+    onRemoveRecipient: (String) -> Unit,
     onToggleMessageSelection: (Long) -> Unit,
     onLongPressMessage: (Long) -> Unit,
-    onSend: (String, String) -> Unit,
+    onSend: (List<String>, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var recipient by rememberSaveable(address, draftId) { mutableStateOf(address.orEmpty()) }
     var message by rememberSaveable(address, draftId) { mutableStateOf("") }
-    LaunchedEffect(pickedContact, address) {
-        if (address == null && pickedContact != null) recipient = pickedContact.first
-    }
     val listState = rememberLazyListState()
     val messagePartCount = remember(message) {
         runCatching { SmsRepository.messagePartCount(context, message.trim()) }.getOrDefault(0)
@@ -2370,25 +2539,33 @@ private fun ThreadScreen(
         ),
     ) {
         if (address == null) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(
-                    value = recipient,
-                    onValueChange = { recipient = it },
-                    label = { Text("شمارهٔ گیرنده") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
-                        textDirection = TextDirection.Ltr,
-                        textAlign = TextAlign.End,
-                    ),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                TextButton(onClick = onPickContact) { Text("مخاطبین") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "گیرندگان",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onPickContact) {
+                        Icon(Icons.Filled.PersonAdd, contentDescription = "افزودن گیرنده")
+                    }
+                }
+                if (selectedRecipients.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        selectedRecipients.forEach { selectedRecipient ->
+                            SelectedRecipientChip(
+                                recipient = selectedRecipient,
+                                onRemove = { onRemoveRecipient(selectedRecipient.number) },
+                            )
+                        }
+                    }
+                }
             }
         }
         if (selectedMessageIds.isNotEmpty()) {
@@ -2466,15 +2643,19 @@ private fun ThreadScreen(
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = {
-                        val target = (address ?: recipient).trim()
-                        if (target.isBlank()) {
-                            Toast.makeText(context, "شمارهٔ گیرنده را وارد کنید.", Toast.LENGTH_SHORT).show()
+                        val targets = if (address != null) {
+                            listOf(address)
+                        } else {
+                            selectedRecipients.map { it.number.trim() }.filter(String::isNotBlank).distinct()
+                        }
+                        if (targets.isEmpty()) {
+                            Toast.makeText(context, "حداقل یک گیرنده انتخاب کنید.", Toast.LENGTH_SHORT).show()
                         } else if (message.isNotBlank()) {
-                            onSend(target, message.trim())
+                            onSend(targets, message.trim())
                             message = ""
                         }
                     },
-                    enabled = message.isNotBlank(),
+                    enabled = message.isNotBlank() && (address != null || selectedRecipients.isNotEmpty()),
                     shape = RoundedCornerShape(15.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
