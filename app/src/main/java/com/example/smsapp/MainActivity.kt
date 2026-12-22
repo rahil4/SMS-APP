@@ -1664,7 +1664,7 @@ private fun ContactAvatar(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = if (selected) "✓" else avatarInitials(displayName, address),
+            text = if (selected) "✓" else avatarInitials(displayName),
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = 19.sp,
@@ -1677,13 +1677,13 @@ private fun avatarPalette(): List<Color> = listOf(
     Color(0xFF1976D2),
 )
 
-private fun avatarInitials(displayName: String?, address: String): String {
+private fun avatarInitials(displayName: String?): String {
     val name = displayName?.trim().orEmpty()
     if (name.isNotEmpty()) {
         val words = name.split(Regex("\\s+")).filter(String::isNotBlank)
         return words.take(2).joinToString("") { it.take(1) }.uppercase()
     }
-    return address.filter(Char::isDigit).takeLast(2).ifBlank { address.take(1) }
+    return "#"
 }
 
 private fun isRtlText(value: String): Boolean {
@@ -1818,7 +1818,6 @@ private fun ConversationCard(
                                 .align(Alignment.BottomEnd)
                                 .sizeIn(minWidth = 19.dp, minHeight = 19.dp)
                                 .background(Color(0xFF00C853), CircleShape)
-                                .border(2.dp, Color.Black, CircleShape)
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                             contentAlignment = Alignment.Center,
                         ) {
