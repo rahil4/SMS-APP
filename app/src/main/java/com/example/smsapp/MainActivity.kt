@@ -1687,12 +1687,15 @@ private fun avatarInitials(displayName: String?): String {
 }
 
 private fun isRtlText(value: String): Boolean {
-    for (character in value) {
-        when (Character.getDirectionality(character)) {
+    var index = 0
+    while (index < value.length) {
+        val codePoint = Character.codePointAt(value, index)
+        when (Character.getDirectionality(codePoint)) {
             Character.DIRECTIONALITY_RIGHT_TO_LEFT,
             Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
             Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
         }
+        index += Character.charCount(codePoint)
     }
     return false
 }
