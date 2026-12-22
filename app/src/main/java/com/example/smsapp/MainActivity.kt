@@ -1880,7 +1880,7 @@ private fun ConversationCard(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             textDirection = if (messagePreviewIsRtl) TextDirection.Rtl else TextDirection.Ltr,
                         ),
-                        textAlign = if (messagePreviewIsRtl) TextAlign.End else TextAlign.Start,
+                        textAlign = TextAlign.Start,
                     )
                 }
             }
