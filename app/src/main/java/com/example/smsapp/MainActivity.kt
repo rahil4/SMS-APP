@@ -117,7 +117,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1897,11 +1896,12 @@ private fun ContactAvatar(
     modifier: Modifier = Modifier.size(56.dp),
     selected: Boolean = false,
 ) {
-    val palette = remember { avatarPalette() }
+    val context = LocalContext.current
+    val color = remember(address) { ContactPreferences.color(context, address) }
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(Brush.linearGradient(palette))
+            .background(color)
             .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -1913,11 +1913,6 @@ private fun ContactAvatar(
         )
     }
 }
-
-private fun avatarPalette(): List<Color> = listOf(
-    Color(0xFF1976D2),
-    Color(0xFF1976D2),
-)
 
 internal fun avatarInitials(displayName: String?): String {
     val name = displayName?.trim().orEmpty()
