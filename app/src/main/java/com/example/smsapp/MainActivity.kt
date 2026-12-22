@@ -1816,17 +1816,17 @@ private fun ConversationCard(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .sizeIn(minWidth = 19.dp, minHeight = 19.dp)
-                                .background(Color(0xFF00C853), CircleShape)
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                .size(20.dp)
+                                .background(Color(0xFF00C853), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                conversation.unreadCount.toString(),
+                                if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
                                 color = Color.White,
-                                fontSize = 11.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
+                                overflow = TextOverflow.Clip,
                             )
                         }
                     }
