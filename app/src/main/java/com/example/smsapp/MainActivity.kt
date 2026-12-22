@@ -93,7 +93,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -651,6 +650,27 @@ private fun SmsApp(
                 }
             }
 
+            fun addRecipientPhoneNumber(rawNumber: String) {
+                val number = normalizePhoneNumber(rawNumber)
+                if (number == null) {
+                    Toast.makeText(context, "شمارهٔ تلفن معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val key = recipientNumberKey(number)
+                if (selectedRecipients.none { recipientNumberKey(it.number) == key }) {
+                    selectedRecipients = selectedRecipients + RecipientContact(
+                        rowId = "manual:$number",
+                        contactId = "",
+                        name = number,
+                        number = number,
+                        phoneType = "شماره",
+                        photoUri = null,
+                        isFavorite = false,
+                    )
+                }
+                showAddRecipientNumberDialog = false
+            }
+
             fun handleAppBack() {
                 when {
                     showAddRecipientNumberDialog -> showAddRecipientNumberDialog = false
@@ -884,7 +904,7 @@ private fun SmsApp(
                                     addRecipientNumber = recipientSearch.trim()
                                     showAddRecipientNumberDialog = true
                                 }) {
-                                    Icon(Icons.Filled.PersonAdd, contentDescription = "افزودن شماره یا گیرنده")
+                                    Icon(Icons.Filled.Add, contentDescription = "افزودن شماره یا گیرنده")
                                 }
                                 IconButton(onClick = {
                                     keyboardController?.hide()
@@ -1048,26 +1068,7 @@ private fun SmsApp(
                                     selectedRecipients + contact
                                 }
                             },
-                            onAddPhoneNumber = { rawNumber ->
-                                val number = normalizePhoneNumber(rawNumber)
-                                if (number == null) {
-                                    Toast.makeText(context, "شمارهٔ تلفن معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    val key = recipientNumberKey(number)
-                                    if (selectedRecipients.none { recipientNumberKey(it.number) == key }) {
-                                        selectedRecipients = selectedRecipients + RecipientContact(
-                                            rowId = "manual:$number",
-                                            contactId = "",
-                                            name = number,
-                                            number = number,
-                                            phoneType = "شماره",
-                                            photoUri = null,
-                                            isFavorite = false,
-                                        )
-                                    }
-                                    showAddRecipientNumberDialog = false
-                                }
-                            },
+                            onAddPhoneNumber = ::addRecipientPhoneNumber,
                             onContinue = {
                                 val firstRecipient = selectedRecipients.firstOrNull()
                                 if (firstRecipient != null) {
@@ -1209,7 +1210,7 @@ private fun SmsApp(
                         )
                     },
                     confirmButton = {
-                        TextButton(onClick = { onAddPhoneNumber(addRecipientNumber) }) { Text("افزودن") }
+                        TextButton(onClick = { addRecipientPhoneNumber(addRecipientNumber) }) { Text("افزودن") }
                     },
                     dismissButton = {
                         TextButton(onClick = { showAddRecipientNumberDialog = false }) { Text("لغو") }
@@ -2550,7 +2551,7 @@ private fun ThreadScreen(
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onPickContact) {
-                        Icon(Icons.Filled.PersonAdd, contentDescription = "افزودن گیرنده")
+                        Icon(Icons.Filled.Add, contentDescription = "افزودن گیرنده")
                     }
                 }
                 if (selectedRecipients.isNotEmpty()) {
