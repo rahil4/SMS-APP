@@ -79,7 +79,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,13 +87,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -128,6 +127,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -395,7 +396,8 @@ private fun SmsApp(
             var selectedAddress by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
             var composingNew by rememberSaveable { mutableStateOf(false) }
             var showRecipientPicker by rememberSaveable { mutableStateOf(false) }
-            var recipientPickerTab by rememberSaveable { mutableIntStateOf(2) }
+            var recipientPickerTab by rememberSaveable { mutableIntStateOf(1) }
+            var showRecipientActionsMenu by rememberSaveable { mutableStateOf(false) }
             var recipientSearch by rememberSaveable { mutableStateOf("") }
             var selectedContactGroupId by rememberSaveable { mutableStateOf<String?>(null) }
             var selectedRecipients by remember { mutableStateOf(emptyList<RecipientContact>()) }
@@ -828,7 +830,67 @@ private fun SmsApp(
                         TopAppBar(
                         title = {
                             when {
-                                showRecipientPicker -> Text("گیرندگان", fontSize = 25.sp, fontWeight = FontWeight.Normal)
+                                showRecipientPicker -> Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("To", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Normal)
+                                    BasicTextField(
+                                        value = recipientSearch,
+                                        onValueChange = { recipientSearch = it },
+                                        modifier = Modifier.weight(1f).padding(start = 14.dp, end = 6.dp),
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.titleMedium.copy(color = Color.White),
+                                        cursorBrush = SolidColor(Color.White),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        decorationBox = { innerTextField ->
+                                            Box {
+                                                if (recipientSearch.isBlank()) {
+                                                    Text("نام یا شماره", color = Color.White.copy(alpha = 0.65f))
+                                                }
+                                                innerTextField()
+                                            }
+                                        },
+                                    )
+                                    Box {
+                                        IconButton(
+                                            onClick = { showRecipientActionsMenu = true },
+                                            modifier = Modifier.semantics { contentDescription = "افزودن مخاطب یا شماره" },
+                                        ) {
+                                            RecipientAddGlyph()
+                                        }
+                                        DropdownMenu(
+                                            expanded = showRecipientActionsMenu,
+                                            onDismissRequest = { showRecipientActionsMenu = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("افزودن شمارهٔ جدید") },
+                                                onClick = {
+                                                    showRecipientActionsMenu = false
+                                                    addRecipientNumber = recipientSearch.trim()
+                                                    showAddRecipientNumberDialog = true
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("ایجاد مخاطب جدید") },
+                                                onClick = {
+                                                    showRecipientActionsMenu = false
+                                                    val intent = Intent(Intent.ACTION_INSERT).apply {
+                                                        type = ContactsContract.Contacts.CONTENT_TYPE
+                                                        if (recipientSearch.isNotBlank()) {
+                                                            putExtra(ContactsContract.Intents.Insert.PHONE, recipientSearch.trim())
+                                                        }
+                                                    }
+                                                    try {
+                                                        context.startActivity(intent)
+                                                    } catch (_: Exception) {
+                                                        Toast.makeText(context, "برنامهٔ مخاطبان در دسترس نیست.", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
                                 selectedMessageIds.isNotEmpty() -> Text("${selectedMessageIds.size} پیام انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 isSelectingConversations -> Text("${selectedConversationAddresses.size} گفتگو انتخاب شد", fontWeight = FontWeight.SemiBold)
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
@@ -900,12 +962,6 @@ private fun SmsApp(
                         },
                         actions = {
                             if (showRecipientPicker) {
-                                IconButton(onClick = {
-                                    addRecipientNumber = recipientSearch.trim()
-                                    showAddRecipientNumberDialog = true
-                                }) {
-                                    Icon(Icons.Filled.Add, contentDescription = "افزودن شماره یا گیرنده")
-                                }
                                 IconButton(onClick = {
                                     keyboardController?.hide()
                                     showRecipientPicker = false
@@ -1031,7 +1087,7 @@ private fun SmsApp(
                                 onClearPickedContact()
                                 selectedRecipients = emptyList()
                                 recipientSearch = ""
-                                recipientPickerTab = 2
+                                recipientPickerTab = 1
                                 selectedContactGroupId = null
                                 newMessageDraftId++
                                 composingNew = false
@@ -1104,7 +1160,7 @@ private fun SmsApp(
                             selectedRecipients = selectedRecipients,
                             selectedMessageIds = selectedMessageIds,
                             onPickContact = {
-                                recipientPickerTab = 2
+                                recipientPickerTab = 1
                                 showRecipientPicker = true
                             },
                             onRemoveRecipient = { number ->
@@ -2269,126 +2325,34 @@ private fun RecipientPickerScreen(
     val selectedRecipientKeys = remember(selectedRecipients) {
         selectedRecipients.mapTo(mutableSetOf()) { recipientNumberKey(it.number) }
     }
-    val visibleContacts = remember(contacts, groups, selectedTab, selectedGroupId, query) {
-        val groupIds = groups.firstOrNull { it.id == selectedGroupId }?.contactIds
+    val visibleContacts = remember(contacts, selectedTab, query) {
         contacts.filter { contact ->
-            val inTab = query.isNotBlank() || when (selectedTab) {
-                2 -> contact.isFavorite
-                0 -> selectedGroupId != null && contact.contactId in groupIds.orEmpty()
-                else -> true
-            }
-            val matchesQuery = query.isBlank() ||
-                contact.name.contains(query.trim(), ignoreCase = true) ||
-                contact.number.contains(query.trim(), ignoreCase = true) ||
-                contact.phoneType.contains(query.trim(), ignoreCase = true)
-            inTab && matchesQuery
+            (selectedTab != 2 || contact.isFavorite) &&
+                (query.isBlank() || contact.name.contains(query.trim(), ignoreCase = true) ||
+                    contact.number.contains(query.trim(), ignoreCase = true) ||
+                    contact.phoneType.contains(query.trim(), ignoreCase = true))
         }
-    }
-    val visibleGroups = remember(groups, query) {
-        groups.filter { it.title.contains(query.trim(), ignoreCase = true) }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(modifier.background(Color.Black)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(58.dp).background(MaterialTheme.colorScheme.primary),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            listOf("گروه‌ها", "مخاطبان", "علاقه‌مندی‌ها").forEachIndexed { index, label ->
-                Box(
-                    modifier = Modifier.weight(1f).height(58.dp).clickable {
-                        onTabSelected(index)
-                        onGroupSelected(null)
-                    },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        color = if (selectedTab == index) Color.White else Color.White.copy(alpha = 0.58f),
-                        fontWeight = if (selectedTab == index) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
+        Box(modifier.background(Color.Black)) {
+            Column(Modifier.fillMaxSize()) {
+                when {
+                    !hasContactsPermission -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("برای دیدن فهرست مخاطبان، اجازهٔ دسترسی لازم است.", color = Color.White)
+                            Button(onClick = onRequestContactsPermission) { Text("اجازهٔ دسترسی") }
+                        }
+                    }
+                    isLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                    visibleContacts.isEmpty() -> RecipientPickerEmpty(
+                        if (selectedTab == 2) "مخاطب موردعلاقه‌ای پیدا نشد." else "مخاطبی با شمارهٔ تلفن پیدا نشد.",
+                        Modifier.weight(1f).fillMaxWidth(),
                     )
-                    if (selectedTab == index) {
-                        Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(Color.White),
-                        )
-                    }
-                }
-            }
-        }
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text("جست‌وجوی مخاطب یا شماره") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Color.White) },
-            singleLine = true,
-            shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedContainerColor = Color(0xFF5B5B5B),
-                unfocusedContainerColor = Color(0xFF5B5B5B),
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-                cursorColor = Color.White,
-                focusedPlaceholderColor = Color.White.copy(alpha = 0.65f),
-                unfocusedPlaceholderColor = Color.White.copy(alpha = 0.65f),
-            ),
-        )
-        when {
-            !hasContactsPermission -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("برای دیدن فهرست مخاطبان، اجازهٔ دسترسی لازم است.", color = Color.White)
-                    Button(onClick = onRequestContactsPermission) { Text("اجازهٔ دسترسی") }
-                }
-            }
-            isLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
-            selectedTab == 0 && selectedGroupId == null -> {
-                if (visibleGroups.isEmpty()) {
-                    RecipientPickerEmpty("گروهی در مخاطبان این دستگاه پیدا نشد.", Modifier.weight(1f).fillMaxWidth())
-                } else {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                        items(visibleGroups, key = { it.id }) { group ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { onGroupSelected(group.id) }
-                                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center,
-                                ) { Text(group.title.take(1), color = Color.White, fontSize = 22.sp) }
-                                Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                                    Text(group.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                    Text("${group.contactIds.size} مخاطب", color = Color.Gray, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            else -> {
-                val list = visibleContacts
-                if (list.isEmpty()) {
-                    val message = when {
-                        selectedTab == 0 -> "این گروه شمارهٔ تلفنی ندارد."
-                        selectedTab == 2 -> "مخاطب موردعلاقه‌ای پیدا نشد."
-                        else -> "مخاطبی با شمارهٔ تلفن پیدا نشد."
-                    }
-                    RecipientPickerEmpty(message, Modifier.weight(1f).fillMaxWidth())
-                } else {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                        if (selectedTab == 0 && selectedGroupId != null) {
-                            item(key = "recipient-groups-back") {
-                                TextButton(onClick = { onGroupSelected(null) }) {
-                                    Text("بازگشت به گروه‌ها")
-                                }
-                            }
-                        }
-                        items(list, key = { it.rowId }) { contact ->
+                    else -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        items(visibleContacts, key = { it.rowId }) { contact ->
                             RecipientContactRow(
                                 contact = contact,
                                 selected = recipientNumberKey(contact.number) in selectedRecipientKeys,
@@ -2397,28 +2361,58 @@ private fun RecipientPickerScreen(
                         }
                     }
                 }
-            }
-        }
-        if (selectedRecipients.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().background(Color(0xFF111111)).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("${selectedRecipients.size} گیرنده انتخاب شد", color = Color.White)
-                    Text(
-                        selectedRecipients.joinToString("، ") { it.name.ifBlank { it.number } },
-                        color = Color(0xFF9E9E9E),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (selectedRecipients.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().background(Color(0xFF111111)).padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${selectedRecipients.size} گیرنده انتخاب شد", color = Color.White)
+                            Text(
+                                selectedRecipients.joinToString("، ") { it.name.ifBlank { it.number } },
+                                color = Color(0xFF9E9E9E),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(onClick = onContinue) { Text("ادامه") }
+                    }
                 }
-                Button(onClick = onContinue) { Text("ادامه") }
+            }
+            FloatingActionButton(
+                onClick = { onTabSelected(if (selectedTab == 2) 1 else 2) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(
+                    end = 20.dp,
+                    bottom = if (selectedRecipients.isNotEmpty()) 92.dp else 20.dp,
+                ),
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+            ) {
+                Icon(
+                    Icons.Filled.Star,
+                    contentDescription = if (selectedTab == 2) "نمایش همهٔ مخاطبان" else "نمایش مخاطبان محبوب",
+                )
             }
         }
-        }
+    }
+}
+
+@Composable
+private fun RecipientAddGlyph() {
+    Canvas(Modifier.size(28.dp)) {
+        val scale = size.width / 28f
+        drawCircle(Color.White, radius = 5f * scale, center = Offset(18f * scale, 7f * scale))
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(9f * scale, 14f * scale),
+            size = Size(18f * scale, 12f * scale),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f * scale, 6f * scale),
+        )
+        drawLine(Color.White, Offset(4f * scale, 7f * scale), Offset(11f * scale, 7f * scale), 2.5f * scale)
+        drawLine(Color.White, Offset(7.5f * scale, 3.5f * scale), Offset(7.5f * scale, 10.5f * scale), 2.5f * scale)
     }
 }
 
