@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Telephony
+import android.telephony.SubscriptionManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 
@@ -30,6 +31,13 @@ internal class SmsReceiver : BroadcastReceiver() {
             put(Telephony.Sms.DATE, timestamp)
             put(Telephony.Sms.READ, 0)
             put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX)
+            val subscriptionId = intent.getIntExtra(
+                SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX,
+                SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+            )
+            if (subscriptionId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                put(Telephony.Sms.SUBSCRIPTION_ID, subscriptionId)
+            }
         }
 
         runCatching {
@@ -37,7 +45,7 @@ internal class SmsReceiver : BroadcastReceiver() {
         }.onFailure {
             Toast.makeText(context, "ذخیرهٔ پیام دریافتی ناموفق بود.", Toast.LENGTH_SHORT).show()
         }
-        showNotification(context, address, body)
+        if (!ContactPreferences.isMuted(context, address)) showNotification(context, address, body)
     }
 
     private fun showNotification(context: Context, address: String, body: String) {
