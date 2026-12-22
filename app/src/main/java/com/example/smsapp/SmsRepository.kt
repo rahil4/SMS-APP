@@ -358,6 +358,17 @@ internal object SmsRepository {
         return items.asReversed()
     }
 
+    /** All messages of the conversation, sent and received. */
+    fun messageCount(context: Context, address: String): Int = runCatching {
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(BaseColumns._ID),
+            "${Telephony.Sms.ADDRESS} = ?",
+            arrayOf(address),
+            null,
+        )?.use { it.count }
+    }.getOrNull() ?: 0
+
     private fun markConversationRead(context: Context, address: String) {
         if (address.isBlank()) return
         // The open thread reloads whenever the provider reports a change. Writing only when something

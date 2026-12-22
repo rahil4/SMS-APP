@@ -73,7 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val AccentGreen = Color(0xFF00C853)
+internal val AccentGreen = Color(0xFF00C853)
 private val SecondaryTextColor = Color(0xFF979797)
 private val CallButtonSize = 56.dp
 
@@ -169,14 +169,9 @@ internal fun ContactDetails(
                         PersonRow(address, contactName, number, color, onChangeColor)
                     }
                 }
-                if (address.any(Char::isDigit) && address.none(Char::isLetter)) {
+                if (isCallable(address)) {
                     FloatingActionButton(
-                        onClick = {
-                            context.startOrToast(
-                                Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null)),
-                                "برنامهٔ تلفن در دسترس نیست.",
-                            )
-                        },
+                        onClick = { context.dial(address) },
                         // Half on the header, half below it.
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -311,6 +306,12 @@ internal fun formatPhoneNumber(context: Context, address: String): String {
     val country = simCountry.ifBlank { Locale.getDefault().country }.uppercase(Locale.ROOT)
     return PhoneNumberUtils.formatNumber(address, country) ?: address
 }
+
+/** Senders such as "MCI" have a name instead of a number. */
+internal fun isCallable(address: String): Boolean = address.any(Char::isDigit) && address.none(Char::isLetter)
+
+internal fun Context.dial(address: String) =
+    startOrToast(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null)), "برنامهٔ تلفن در دسترس نیست.")
 
 private fun Context.startOrToast(intent: Intent, failure: String) {
     try {
