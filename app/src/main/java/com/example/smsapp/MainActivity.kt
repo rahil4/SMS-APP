@@ -97,13 +97,16 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -127,12 +130,15 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -372,6 +378,7 @@ class MainActivity : ComponentActivity() {
     private fun sendNow(sms: OutgoingSms) {
         try {
             sms.addresses.forEach { address -> SmsRepository.send(this, address, sms.body, sms.subscriptionId) }
+            Drafts.onSent(this, sms.addresses, sms.body)
             refreshToken++
         } catch (error: Exception) {
             toast(error.message ?: "ارسال پیامک ممکن نشد.")
@@ -437,10 +444,12 @@ private fun SmsApp(
             var showRecipientActionsMenu by rememberSaveable { mutableStateOf(false) }
             var recipientSearch by rememberSaveable { mutableStateOf("") }
             var selectedContactGroupId by rememberSaveable { mutableStateOf<String?>(null) }
-            var selectedRecipients by remember { mutableStateOf(emptyList<RecipientContact>()) }
+            var selectedRecipients by rememberSaveable(stateSaver = RecipientsSaver) { mutableStateOf(emptyList<RecipientContact>()) }
             var showAddRecipientNumberDialog by rememberSaveable { mutableStateOf(false) }
             var addRecipientNumber by rememberSaveable { mutableStateOf("") }
-            var newMessageDraftId by rememberSaveable { mutableIntStateOf(0) }
+            // To one recipient, the text of a new message is the draft of that conversation already.
+            var newMessageAddress by rememberSaveable { mutableStateOf(Drafts.NEW_MESSAGE) }
+            var newMessageStartedAt by rememberSaveable { mutableLongStateOf(0L) }
             var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
             var thread by remember(selectedAddress) { mutableStateOf<List<SmsItem>?>(null) }
             var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -778,29 +787,30 @@ private fun SmsApp(
                 }
                 val key = conversationKey(number)
                 if (selectedRecipients.none { conversationKey(it.number) == key }) {
-                    selectedRecipients = selectedRecipients + RecipientContact(
-                        rowId = "manual:$number",
-                        contactId = "",
-                        name = number,
-                        number = number,
-                        phoneType = "شماره",
-                        photoUri = null,
-                        isFavorite = false,
-                    )
+                    selectedRecipients = selectedRecipients + recipient(name = number, number = number)
                 }
                 showAddRecipientNumberDialog = false
+            }
+
+            /** What was typed for the recipients before stays in the text field. */
+            fun onRecipientsChanged() {
+                val address = selectedRecipients.singleOrNull()?.number ?: Drafts.NEW_MESSAGE
+                Drafts.move(context, from = newMessageAddress, to = address, since = newMessageStartedAt)
+                newMessageAddress = address
+            }
+
+            fun closeRecipientPicker() {
+                keyboardController?.hide()
+                showRecipientPicker = false
+                recipientSearch = ""
+                selectedContactGroupId = null
+                if (composingNew) onRecipientsChanged() else selectedRecipients = emptyList()
             }
 
             fun handleAppBack() {
                 when {
                     showAddRecipientNumberDialog -> showAddRecipientNumberDialog = false
-                    showRecipientPicker -> {
-                        keyboardController?.hide()
-                        showRecipientPicker = false
-                        recipientSearch = ""
-                        selectedContactGroupId = null
-                        if (!composingNew) selectedRecipients = emptyList()
-                    }
+                    showRecipientPicker -> closeRecipientPicker()
                     showDeleteSelectionDialog -> showDeleteSelectionDialog = false
                     showConversationDeleteDialog -> showConversationDeleteDialog = false
                     showPermanentDeleteDialog -> showPermanentDeleteDialog = false
@@ -1076,13 +1086,7 @@ private fun SmsApp(
                         },
                         actions = {
                             if (showRecipientPicker) {
-                                IconButton(onClick = {
-                                    keyboardController?.hide()
-                                    showRecipientPicker = false
-                                    recipientSearch = ""
-                                    selectedContactGroupId = null
-                                    if (!composingNew) selectedRecipients = emptyList()
-                                }) {
+                                IconButton(onClick = ::closeRecipientPicker) {
                                     Icon(Icons.Filled.Close, contentDescription = "بستن انتخاب گیرندگان")
                                 }
                             } else if (isSelectingConversations) {
@@ -1191,7 +1195,9 @@ private fun SmsApp(
                                 recipientSearch = ""
                                 recipientPickerTab = 1
                                 selectedContactGroupId = null
-                                newMessageDraftId++
+                                Drafts.remove(context, Drafts.NEW_MESSAGE)
+                                newMessageAddress = Drafts.NEW_MESSAGE
+                                newMessageStartedAt = System.currentTimeMillis()
                                 composingNew = false
                                 showRecipientPicker = true
                             },
@@ -1230,12 +1236,9 @@ private fun SmsApp(
                             onContinue = {
                                 val firstRecipient = selectedRecipients.firstOrNull()
                                 if (firstRecipient != null) {
-                                    keyboardController?.hide()
                                     onSetPickedContact(firstRecipient.number to firstRecipient.name)
                                     composingNew = true
-                                    showRecipientPicker = false
-                                    recipientSearch = ""
-                                    selectedContactGroupId = null
+                                    closeRecipientPicker()
                                 }
                             },
                             modifier = Modifier.fillMaxSize().padding(padding),
@@ -1257,9 +1260,10 @@ private fun SmsApp(
                     isThreadOpen -> {
                         ThreadScreen(
                             address = selectedAddress,
+                            draftAddress = selectedAddress ?: newMessageAddress,
+                            isInTrash = isThreadInTrash,
                             contactName = threadContactName,
                             contactColor = headerColor,
-                            draftId = newMessageDraftId,
                             items = thread,
                             loadError = loadError,
                             simCards = simCards,
@@ -1272,6 +1276,7 @@ private fun SmsApp(
                             onRemoveRecipient = { number ->
                                 val key = conversationKey(number)
                                 selectedRecipients = selectedRecipients.filterNot { conversationKey(it.number) == key }
+                                onRecipientsChanged()
                                 if (selectedRecipients.isEmpty()) onClearPickedContact()
                                 else onSetPickedContact(selectedRecipients.first().number to selectedRecipients.first().name)
                             },
@@ -1282,9 +1287,9 @@ private fun SmsApp(
                                 }
                             },
                             onSend = { addresses, body, subscriptionId ->
+                                onSendMessage(addresses, body, subscriptionId)
                                 // The new message belongs in the inbox, and the conversation it continues returns with it.
                                 if (isThreadInTrash) restoreConversationsToMain(addresses.toSet())
-                                onSendMessage(addresses, body, subscriptionId)
                                 if (selectedAddress == null && addresses.size == 1) {
                                     selectedAddress = addresses.first()
                                     composingNew = false
@@ -1724,16 +1729,18 @@ private fun InboxScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val drafts = Drafts.all(context, inTrash = showTrash)
     // There can be thousands of conversations, so they are searched only when something has changed.
-    val filteredConversations = remember(conversations, messageSearchConversations, showSearch, searchQuery, searchScope) {
+    val filteredConversations = remember(conversations, drafts, messageSearchConversations, showSearch, searchQuery, searchScope) {
+        val listedConversations = conversations.withDrafts(drafts)
         val query = normalizeSmsSearchText(searchQuery)
-        if (query.isEmpty()) return@remember conversations
+        if (query.isEmpty()) return@remember listedConversations
         val numberQuery = conversationKey(query)
         val messageSearchKeys = messageSearchConversations.mapTo(mutableSetOf()) { it.key }
         val searchCandidates = if (showSearch && searchScope != 1) {
-            (conversations + messageSearchConversations).distinctBy { it.key }
+            (listedConversations + messageSearchConversations).distinctBy { it.key }
         } else {
-            conversations
+            listedConversations
         }
         searchCandidates.filter { conversation ->
             // A number is found with and without its country code.
@@ -1741,7 +1748,7 @@ private fun InboxScreen(
                 normalizeSmsSearchText(conversation.address).contains(query) ||
                 normalizeSmsSearchText(conversation.displayName.orEmpty()).contains(query)
             fun matchesMessage() = conversation.key in messageSearchKeys ||
-                normalizeSmsSearchText(conversation.lastMessage).contains(query)
+                listOfNotNull(conversation.draft, conversation.lastMessage).any { normalizeSmsSearchText(it).contains(query) }
             when (searchScope) {
                 1 -> matchesChat()
                 2 -> matchesMessage()
@@ -1782,6 +1789,11 @@ private fun InboxScreen(
         val listState = rememberLazyListState()
         LaunchedEffect(listState) {
             snapshotFlow { listState.isScrollInProgress }.collect { isScrolling -> if (isScrolling) swipedKey = null }
+        }
+        // The list keeps its first row in place, and what comes in above that row would be out of sight.
+        DisposableEffect(filteredConversations, availableUpdate) {
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) listState.requestScrollToItem(0)
+            onDispose {}
         }
         LazyColumn(
             modifier = Modifier
@@ -2182,10 +2194,17 @@ private fun ConversationCard(
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                    val messagePreview = conversationMessagePreview(conversation.lastMessage)
+                    val messagePreview = conversationMessagePreview(conversation.draft ?: conversation.lastMessage)
                     val messagePreviewIsRtl = isRtlText(messagePreview)
                     Text(
-                        messagePreview,
+                        buildAnnotatedString {
+                            if (conversation.draft != null) {
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary)) { append("پیش‌نویس:") }
+                                // The label must not change the direction of a number that the text begins with.
+                                append(if (messagePreviewIsRtl) "\u200F " else "\u200E ")
+                            }
+                            append(messagePreview)
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2300,6 +2319,23 @@ internal data class RecipientContact(
     val phoneType: String,
     val photoUri: Uri?,
     val isFavorite: Boolean,
+)
+
+/** A recipient that was not chosen from the contacts just now. */
+private fun recipient(name: String, number: String) = RecipientContact(
+    rowId = "manual:$number",
+    contactId = "",
+    name = name,
+    number = number,
+    phoneType = "شماره",
+    photoUri = null,
+    isFavorite = false,
+)
+
+/** Keeps the recipients of a new message when Android starts the screen again, for example because the phone was turned. */
+private val RecipientsSaver = listSaver<List<RecipientContact>, String>(
+    save = { recipients -> recipients.flatMap { listOf(it.name, it.number) } },
+    restore = { saved -> saved.chunked(2).map { (name, number) -> recipient(name, number) } },
 )
 
 private data class RecipientContactGroup(
