@@ -212,8 +212,8 @@ private fun OverflowMenu(description: String, tint: Color, content: @Composable 
 }
 
 @Composable
-private fun MenuItem(label: String, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(label) }, onClick = onClick)
+internal fun MenuItem(label: String, enabled: Boolean = true, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(label, color = color) }, onClick = onClick, enabled = enabled)
 }
 
 @Composable

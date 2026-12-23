@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -77,6 +78,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -100,6 +102,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -479,25 +482,24 @@ private fun SmsApp(
             var updateMessage by remember { mutableStateOf<String?>(null) }
             var isRefreshing by remember { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
-            var showArchived by rememberSaveable { mutableStateOf(false) }
+            var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
             var showPermanentDeleteDialog by remember { mutableStateOf(false) }
-            // How often conversations were taken out of the list, and how many of those times are stored. A list that was read
-            // in between can still have them, so it is not shown. The next one follows as soon as everything is stored.
-            var removals by remember { mutableIntStateOf(0) }
-            var storedRemovals by remember { mutableIntStateOf(0) }
+            // How often the list was changed here, and how many of those changes are stored. A list that was read in between can
+            // still be without them, so it is not shown. The next one follows as soon as everything is stored.
+            var listChanges by remember { mutableIntStateOf(0) }
+            var storedListChanges by remember { mutableIntStateOf(0) }
             var undoableDelete by remember { mutableStateOf<Set<TrashEntry>>(emptySet()) }
             var deleteToast by remember { mutableStateOf<Toast?>(null) }
             var pendingConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
             var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
             var selectedConversationKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
-            var conversationGroups by remember { mutableStateOf(ConversationGroupsRepository.loadGroups(context)) }
-            var showCreateGroupDialog by remember { mutableStateOf(false) }
-            var showAssignGroupDialog by remember { mutableStateOf(false) }
-            var newConversationGroupName by remember { mutableStateOf("") }
-            var pendingGroupAssignments by remember { mutableStateOf<Set<String>>(emptySet()) }
-            var assignNewGroupAfterCreation by remember { mutableStateOf(false) }
+            val groups = remember(ConversationGroupsRepository.changes) { ConversationGroupsRepository.load(context) }
+            // The conversations that are about to get another group. The new one that is being named is for them, if there are any.
+            var pendingGroupAssignments by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+            var isNamingNewGroup by rememberSaveable { mutableStateOf(false) }
+            var groupToFill by rememberSaveable { mutableStateOf<String?>(null) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var searchScope by rememberSaveable { mutableIntStateOf(0) }
             var showInboxMenu by remember { mutableStateOf(false) }
@@ -507,7 +509,7 @@ private fun SmsApp(
             var messageSearchError by remember { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
 
-            LaunchedEffect(showSearch, searchQuery, searchScope, showArchived, showTrash, isDefaultSmsApp) {
+            LaunchedEffect(showSearch, searchQuery, searchScope, showTrash, isDefaultSmsApp) {
                 val query = searchQuery
                 if (!showSearch || query.isBlank()) {
                     messageSearchConversations = emptyList()
@@ -528,12 +530,7 @@ private fun SmsApp(
                     try {
                         delay(250)
                         messageSearchConversations = withContext(Dispatchers.IO) {
-                            SmsRepository.searchMessageConversations(
-                                context = context,
-                                query = query,
-                                includeArchived = showArchived,
-                                includeDeleted = showTrash,
-                            )
+                            SmsRepository.searchMessageConversations(context, query, inTrash = showTrash)
                         }
                         isSearchingMessages = false
                     } catch (cancelled: CancellationException) {
@@ -567,16 +564,20 @@ private fun SmsApp(
                 onRefresh()
             }
 
-            /** Storing the change and reading the list again takes a moment, so conversations that leave its folder disappear right away. */
-            fun removeFromList(addresses: Set<String>, store: suspend () -> Unit = {}) {
-                val keys = addresses.map(::conversationKey)
-                conversations = conversations.filterNot { it.key in keys }
-                removals++
+            /** Storing a change and reading the list again takes a moment, so the list has the change right away. */
+            fun changeList(change: (List<Conversation>) -> List<Conversation>, store: suspend () -> Unit = {}) {
+                conversations = change(conversations)
+                listChanges++
                 scope.launch {
                     store()
-                    storedRemovals++
+                    storedListChanges++
                     onRefresh()
                 }
+            }
+
+            fun removeFromList(addresses: Set<String>, store: suspend () -> Unit = {}) {
+                val keys = addresses.map(::conversationKey)
+                changeList({ list -> list.filterNot { it.key in keys } }, store)
             }
 
             /** Whether one of these conversations is open. The list can have it under another way to write its number. */
@@ -590,14 +591,19 @@ private fun SmsApp(
                 onClearPickedContact()
             }
 
+            fun storeArchived(addresses: Set<String>, archived: Boolean) {
+                addresses.forEach { SmsRepository.setConversationArchived(context, it, archived) }
+                val keys = addresses.map(::conversationKey)
+                changeList({ list -> list.map { if (it.key in keys) it.copy(isArchived = archived) else it } })
+            }
+
             fun setArchived(address: String, archived: Boolean) {
-                SmsRepository.setConversationArchived(context, address, archived)
+                storeArchived(setOf(address), archived)
                 Toast.makeText(
                     context,
                     if (archived) "گفتگو بایگانی شد." else "گفتگو از بایگانی خارج شد.",
                     Toast.LENGTH_SHORT,
                 ).show()
-                removeFromList(setOf(address))
             }
 
             fun moveConversationsToTrash(addresses: Set<String>) {
@@ -652,13 +658,12 @@ private fun SmsApp(
             fun restoreConversation(address: String) = restoreConversationsToMain(setOf(address))
 
             fun archiveConversations(addresses: Set<String>, archived: Boolean) {
-                addresses.forEach { SmsRepository.setConversationArchived(context, it, archived) }
+                storeArchived(addresses, archived)
                 Toast.makeText(
                     context,
                     if (archived) "${addresses.size} گفتگو بایگانی شد." else "${addresses.size} گفتگو از بایگانی خارج شد.",
                     Toast.LENGTH_SHORT,
                 ).show()
-                removeFromList(addresses)
             }
 
             fun permanentlyDeleteConversations(addresses: Set<String>) {
@@ -697,40 +702,35 @@ private fun SmsApp(
                 isSelectingConversations = false
             }
 
-            fun requestGroupAssignment(addresses: Set<String>) {
-                if (addresses.isEmpty()) return
-                pendingGroupAssignments = addresses
-                showAssignGroupDialog = true
-            }
-
             fun assignConversationsToGroup(addresses: Set<String>, groupName: String?) {
+                // Without a group, only those that had one change.
+                val count = if (groupName != null) addresses.size else addresses.count { conversationKey(it) in groups.groupOf }
                 ConversationGroupsRepository.assignGroup(context, addresses, groupName)
-                Toast.makeText(
-                    context,
-                    if (groupName == null) "گروه ${addresses.size} گفتگو پاک شد."
-                    else "${addresses.size} گفتگو به گروه «$groupName» اضافه شد.",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                // The archive is a tab like the groups are, so conversations leave it for a group.
+                if (groupName != null) storeArchived(addresses, archived = false)
+                if (count > 0) {
+                    Toast.makeText(
+                        context,
+                        if (groupName != null) "$count گفتگو به گروه «$groupName» اضافه شد." else "$count گفتگو از گروه خارج شد.",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
                 pendingGroupAssignments = emptySet()
-                showAssignGroupDialog = false
                 clearConversationSelection()
             }
 
-            fun createConversationGroup() {
-                val name = newConversationGroupName.trim()
-                if (!ConversationGroupsRepository.createGroup(context, name)) {
-                    Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
-                    return
-                }
-                conversationGroups = ConversationGroupsRepository.loadGroups(context)
-                newConversationGroupName = ""
-                showCreateGroupDialog = false
-                if (assignNewGroupAfterCreation) {
-                    assignNewGroupAfterCreation = false
+            /** A new group is for the conversations that wait for one. Without any, the next step is to choose some. */
+            fun createGroup(rawName: String): Boolean {
+                if (!ConversationGroupsRepository.createGroup(context, rawName)) return false
+                val name = rawName.trim()
+                isNamingNewGroup = false
+                if (pendingGroupAssignments.isNotEmpty()) {
                     assignConversationsToGroup(pendingGroupAssignments, name)
                 } else {
-                    Toast.makeText(context, "گروه «$name» ساخته شد.", Toast.LENGTH_SHORT).show()
+                    selectedTab = InboxTab.Group(name)
+                    groupToFill = name
                 }
+                return true
             }
 
             fun toggleMessageSelection(messageId: Long) {
@@ -814,15 +814,6 @@ private fun SmsApp(
                     showDeleteSelectionDialog -> showDeleteSelectionDialog = false
                     showConversationDeleteDialog -> showConversationDeleteDialog = false
                     showPermanentDeleteDialog -> showPermanentDeleteDialog = false
-                    showCreateGroupDialog -> {
-                        showCreateGroupDialog = false
-                        assignNewGroupAfterCreation = false
-                        pendingGroupAssignments = emptySet()
-                    }
-                    showAssignGroupDialog -> {
-                        showAssignGroupDialog = false
-                        pendingGroupAssignments = emptySet()
-                    }
                     selectedMessageIds.isNotEmpty() -> selectedMessageIds = emptySet()
                     isSelectingConversations -> clearConversationSelection()
                     showSearch -> closeSearch()
@@ -832,22 +823,18 @@ private fun SmsApp(
                         closeThread()
                         requestRefresh()
                     }
-                    showArchived -> {
-                        showArchived = false
-                        requestRefresh()
-                    }
                     showTrash -> {
                         showTrash = false
                         requestRefresh()
                     }
+                    else -> selectedTab = InboxTab.Main
                 }
             }
 
             BackHandler(
                 enabled = showAddRecipientNumberDialog || showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
-                    showCreateGroupDialog || showAssignGroupDialog || selectedMessageIds.isNotEmpty() ||
-                    isSelectingConversations || showSearch || showRecipientPicker || showSettings || showArchived || showTrash ||
-                    selectedAddress != null || composingNew,
+                    selectedMessageIds.isNotEmpty() || isSelectingConversations || showSearch || showRecipientPicker || showSettings ||
+                    showTrash || selectedAddress != null || composingNew || selectedTab != InboxTab.Main,
             ) {
                 handleAppBack()
             }
@@ -914,7 +901,7 @@ private fun SmsApp(
                 }
             }
 
-            LaunchedEffect(refreshToken, messagesToken, selectedAddress, isThreadInTrash, isDefaultSmsApp, showArchived, showTrash) {
+            LaunchedEffect(refreshToken, messagesToken, selectedAddress, isThreadInTrash, isDefaultSmsApp, showTrash) {
                 if (!isDefaultSmsApp) {
                     conversations = emptyList()
                     thread = emptyList()
@@ -922,19 +909,15 @@ private fun SmsApp(
                 } else {
                     loadError = null
                     try {
-                        val stored = storedRemovals
+                        val stored = storedListChanges
                         val (list, messages) = withContext(Dispatchers.IO) {
                             if (selectedAddress != null) {
                                 null to SmsRepository.loadThread(context, selectedAddress!!, isThreadInTrash)
                             } else {
-                                SmsRepository.loadConversations(
-                                    context,
-                                    includeArchived = showArchived,
-                                    includeDeleted = showTrash,
-                                ) to emptyList()
+                                SmsRepository.loadConversations(context, inTrash = showTrash) to emptyList()
                             }
                         }
-                        if (list == null) thread = messages else if (stored == removals) conversations = list
+                        if (list == null) thread = messages else if (stored == listChanges) conversations = list
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: SecurityException) {
@@ -948,6 +931,13 @@ private fun SmsApp(
             }
 
             val isThreadOpen = !showRecipientPicker && !showSettings && (selectedAddress != null || composingNew)
+            val unreadCounts = remember(conversations, groups) {
+                buildMap<InboxTab, Int> {
+                    conversations.forEach { conversation ->
+                        groups.tabsOf(conversation).forEach { tab -> put(tab, (get(tab) ?: 0) + conversation.unreadCount) }
+                    }
+                }
+            }
 
             // The messages on the screen are read. Those in the trash are older than any notification, so they do not count.
             val readAddress = selectedAddress.takeIf { thread != null && isThreadOpen && !showContactDetails && !isThreadInTrash }
@@ -958,7 +948,7 @@ private fun SmsApp(
                 contentColor = MaterialTheme.colorScheme.onBackground,
                 contentWindowInsets = WindowInsets.navigationBars.union(WindowInsets.ime),
                 topBar = {
-                    if (showSearch && selectedAddress == null && !composingNew && !showSettings && !showArchived && !showTrash) {
+                    if (showSearch && !isSelectingConversations && selectedAddress == null && !composingNew && !showSettings) {
                         Spacer(Modifier.height(0.dp))
                     } else if (isThreadOpen && selectedMessageIds.isEmpty()) {
                         val openAddress = selectedAddress
@@ -984,6 +974,7 @@ private fun SmsApp(
                             },
                         )
                     } else {
+                        Column {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         TopAppBar(
                         title = {
@@ -1052,18 +1043,18 @@ private fun SmsApp(
                                 selectedMessageIds.isNotEmpty() -> Text(
                                     "${selectedMessageIds.size} پیام انتخاب شد",
                                     fontWeight = FontWeight.SemiBold,
-                                    style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
                                 isSelectingConversations -> Text(
                                     "${selectedConversationKeys.size} گفتگو",
                                     fontWeight = FontWeight.SemiBold,
-                                    style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
-                                showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
                                 else -> Text(
-                                    "پیام‌ها",
+                                    // The archive's tab shows no name.
+                                    if (selectedTab == InboxTab.Archive) "بایگانی" else "پیام‌ها",
                                     fontSize = 28.sp,
                                     fontWeight = FontWeight.Normal,
                                 )
@@ -1080,7 +1071,7 @@ private fun SmsApp(
                                 IconButton(onClick = { selectedMessageIds = emptySet() }) {
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
-                            } else if (showSettings || showArchived || showTrash) {
+                            } else if (showSettings || showTrash) {
                                 TopBarButton("بازگشت", onClick = ::handleAppBack)
                             }
                         },
@@ -1091,7 +1082,6 @@ private fun SmsApp(
                                 }
                             } else if (isSelectingConversations) {
                                 val canAct = selectedConversationKeys.isNotEmpty()
-                                TopBarButton("گروه", enabled = canAct) { requestGroupAssignment(selectedConversationKeys) }
                                 if (showTrash) {
                                     TopBarButton("بازیابی", enabled = canAct) {
                                         restoreConversationsToMain(selectedConversationKeys)
@@ -1107,8 +1097,15 @@ private fun SmsApp(
                                         TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
                                     }
                                 } else {
-                                    TopBarButton(if (showArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
-                                        archiveConversations(selectedConversationKeys, archived = !showArchived)
+                                    // The search finds both, archived conversations and others.
+                                    val areArchived = if (showSearch) {
+                                        conversations.filter { it.key in selectedConversationKeys }.all { it.isArchived }
+                                    } else {
+                                        selectedTab == InboxTab.Archive
+                                    }
+                                    TopBarButton("گروه", enabled = canAct) { pendingGroupAssignments = selectedConversationKeys }
+                                    TopBarButton(if (areArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
+                                        archiveConversations(selectedConversationKeys, archived = !areArchived)
                                         clearConversationSelection()
                                     }
                                     IconButton(
@@ -1140,24 +1137,12 @@ private fun SmsApp(
                                         onDismissRequest = { showInboxMenu = false },
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text(if (showArchived) "صندوق پیام‌ها" else "بایگانی") },
-                                            leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
-                                            onClick = {
-                                                showInboxMenu = false
-                                                closeSearch()
-                                                showArchived = !showArchived
-                                                showTrash = false
-                                                requestRefresh()
-                                            },
-                                        )
-                                        DropdownMenuItem(
                                             text = { Text(if (showTrash) "بازگشت به صندوق پیام‌ها" else "سطل بازیافت") },
                                             leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
                                             onClick = {
                                                 showInboxMenu = false
                                                 closeSearch()
                                                 showTrash = !showTrash
-                                                showArchived = false
                                                 requestRefresh()
                                             },
                                         )
@@ -1182,11 +1167,23 @@ private fun SmsApp(
                         ),
                         )
                         }
+                        if (!showRecipientPicker && !showSettings && !isThreadOpen && !showTrash && !showSearch) {
+                            InboxTabs(
+                                groups = groups,
+                                selected = selectedTab,
+                                unreadCounts = unreadCounts,
+                                isEnabled = !isSelectingConversations,
+                                onSelect = { selectedTab = it },
+                                onCreateGroup = { isNamingNewGroup = true },
+                                onAddConversations = { groupToFill = it },
+                            )
+                        }
+                        }
                     }
                 },
                 floatingActionButtonPosition = FabPosition.Start,
                 floatingActionButton = {
-                    if (selectedAddress == null && !composingNew && !showRecipientPicker && !showSettings && !showSearch && !showArchived && !showTrash && !isSelectingConversations) {
+                    if (selectedAddress == null && !composingNew && !showRecipientPicker && !showSettings && !showSearch && selectedTab != InboxTab.Archive && !showTrash && !isSelectingConversations) {
                         FloatingActionButton(
                             onClick = {
                                 closeSearch()
@@ -1305,10 +1302,10 @@ private fun SmsApp(
                         )
                     }
                     else -> {
-                        // Results of a finished search, without those that have moved to another folder since.
-                        val searchResults = remember(messageSearchConversations, refreshToken, showArchived, showTrash) {
-                            val isInFolder = SmsRepository.folderFilter(context, showArchived, showTrash)
-                            messageSearchConversations.filter { isInFolder(it.address, it.messageId, it.date) }
+                        // Results of a finished search, without those that have moved to the trash or out of it since.
+                        val searchResults = remember(messageSearchConversations, refreshToken, showTrash) {
+                            val isListed = SmsRepository.trashFilter(context, inTrash = showTrash)
+                            messageSearchConversations.filter { isListed(it.address, it.messageId, it.date) }
                         }
                         InboxScreen(
                             isDefaultSmsApp = isDefaultSmsApp,
@@ -1319,7 +1316,8 @@ private fun SmsApp(
                             isDownloadingUpdate = isDownloadingUpdate,
                             downloadProgress = downloadProgress,
                             isRefreshing = isRefreshing,
-                            showArchived = showArchived,
+                            groups = groups,
+                            tab = selectedTab,
                             showTrash = showTrash,
                             showSearch = showSearch,
                             searchQuery = searchQuery,
@@ -1341,6 +1339,8 @@ private fun SmsApp(
                                 SmsRepository.setConversationPinned(context, address, pinned)
                                 requestRefresh()
                             },
+                            onAssignGroup = { address -> pendingGroupAssignments = setOf(address) },
+                            onAddToGroup = { groupToFill = it },
                             onRestoreConversation = ::restoreConversation,
                             onRequestConversationDelete = { address ->
                                 pendingConversationAddresses = setOf(address)
@@ -1401,7 +1401,7 @@ private fun SmsApp(
                         requestRefresh()
                     },
                     onToggleArchive = { setArchived(detailsAddress, !flags.isArchived) },
-                    onAssignGroup = { requestGroupAssignment(setOf(detailsAddress)) },
+                    onAssignGroup = { pendingGroupAssignments = setOf(detailsAddress) },
                     onRefresh = ::requestRefresh,
                     onDelete = {
                         pendingConversationAddresses = setOf(detailsAddress)
@@ -1422,6 +1422,18 @@ private fun SmsApp(
                     )
                 }
             }
+            groupToFill?.let { name ->
+                AddToGroupScreen(
+                    groupName = name,
+                    groups = groups,
+                    conversations = conversations,
+                    onAdd = { addresses ->
+                        groupToFill = null
+                        assignConversationsToGroup(addresses, name)
+                    },
+                    onClose = { groupToFill = null },
+                )
+            }
             if (showAddRecipientNumberDialog) {
                 AlertDialog(
                     onDismissRequest = { showAddRecipientNumberDialog = false },
@@ -1432,7 +1444,7 @@ private fun SmsApp(
                             onValueChange = { addRecipientNumber = it },
                             label = { Text("شمارهٔ تلفن") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             singleLine = true,
                         )
                     },
@@ -1484,71 +1496,23 @@ private fun SmsApp(
                     },
                 )
             }
-            if (showCreateGroupDialog) {
-                AlertDialog(
-                    onDismissRequest = {
-                        showCreateGroupDialog = false
-                        assignNewGroupAfterCreation = false
+            if (isNamingNewGroup) {
+                GroupNameDialog(
+                    title = "گروه جدید",
+                    confirmLabel = "ایجاد",
+                    onConfirm = ::createGroup,
+                    onDismiss = {
+                        isNamingNewGroup = false
                         pendingGroupAssignments = emptySet()
-                    },
-                    title = { Text("گروه جدید") },
-                    text = {
-                        OutlinedTextField(
-                            value = newConversationGroupName,
-                            onValueChange = { newConversationGroupName = it },
-                            label = { Text("نام گروه") },
-                            singleLine = true,
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = ::createConversationGroup) { Text("ایجاد") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            showCreateGroupDialog = false
-                            assignNewGroupAfterCreation = false
-                            pendingGroupAssignments = emptySet()
-                        }) { Text("لغو") }
                     },
                 )
-            }
-            if (showAssignGroupDialog) {
-                AlertDialog(
-                    onDismissRequest = {
-                        showAssignGroupDialog = false
-                        pendingGroupAssignments = emptySet()
-                    },
-                    title = { Text("تخصیص ${pendingGroupAssignments.size} گفتگو به گروه") },
-                    text = {
-                        Column {
-                            TextButton(
-                                onClick = { assignConversationsToGroup(pendingGroupAssignments, null) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("بدون گروه / حذف تخصیص") }
-                            conversationGroups.forEach { groupName ->
-                                TextButton(
-                                    onClick = { assignConversationsToGroup(pendingGroupAssignments, groupName) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { Text(groupName) }
-                            }
-                            TextButton(
-                                onClick = {
-                                    assignNewGroupAfterCreation = true
-                                    newConversationGroupName = ""
-                                    showAssignGroupDialog = false
-                                    showCreateGroupDialog = true
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("+ ساخت گروه جدید") }
-                        }
-                    },
-                    confirmButton = {},
-                    dismissButton = {
-                        TextButton(onClick = {
-                            showAssignGroupDialog = false
-                            pendingGroupAssignments = emptySet()
-                        }) { Text("لغو") }
-                    },
+            } else if (pendingGroupAssignments.isNotEmpty()) {
+                AssignGroupDialog(
+                    groups = groups,
+                    addresses = pendingGroupAssignments,
+                    onAssign = { assignConversationsToGroup(pendingGroupAssignments, it) },
+                    onCreateGroup = { isNamingNewGroup = true },
+                    onDismiss = { pendingGroupAssignments = emptySet() },
                 )
             }
             if (showPermanentDeleteDialog) {
@@ -1700,7 +1664,8 @@ private fun InboxScreen(
     isDownloadingUpdate: Boolean,
     downloadProgress: Int?,
     isRefreshing: Boolean,
-    showArchived: Boolean,
+    groups: ConversationGroups,
+    tab: InboxTab,
     showTrash: Boolean,
     showSearch: Boolean,
     searchQuery: String,
@@ -1719,6 +1684,8 @@ private fun InboxScreen(
     onMoveToTrash: (String) -> Unit,
     onUndoDelete: (() -> Unit)?,
     onTogglePinConversation: (String, Boolean) -> Unit,
+    onAssignGroup: (String) -> Unit,
+    onAddToGroup: (groupName: String) -> Unit,
     onRestoreConversation: (String) -> Unit,
     onRequestConversationDelete: (String) -> Unit,
     onRequestPermanentDelete: (String) -> Unit,
@@ -1731,11 +1698,13 @@ private fun InboxScreen(
     val context = LocalContext.current
     val drafts = Drafts.all(context, inTrash = showTrash)
     // There can be thousands of conversations, so they are searched only when something has changed.
-    val filteredConversations = remember(conversations, drafts, messageSearchConversations, showSearch, searchQuery, searchScope) {
+    val filteredConversations = remember(
+        conversations, drafts, groups, tab, showTrash, messageSearchConversations, showSearch, searchQuery, searchScope,
+    ) {
         val listedConversations = conversations.withDrafts(drafts)
         val query = normalizeSmsSearchText(searchQuery)
-        if (query.isEmpty()) return@remember listedConversations
-        val numberQuery = conversationKey(query)
+        // The search goes through all tabs.
+        if (query.isEmpty()) return@remember listedConversations.filter { showTrash || tab in groups.tabsOf(it) }
         val messageSearchKeys = messageSearchConversations.mapTo(mutableSetOf()) { it.key }
         val searchCandidates = if (showSearch && searchScope != 1) {
             (listedConversations + messageSearchConversations).distinctBy { it.key }
@@ -1743,26 +1712,21 @@ private fun InboxScreen(
             listedConversations
         }
         searchCandidates.filter { conversation ->
-            // A number is found with and without its country code.
-            fun matchesChat() = conversation.key.contains(numberQuery) ||
-                normalizeSmsSearchText(conversation.address).contains(query) ||
-                normalizeSmsSearchText(conversation.displayName.orEmpty()).contains(query)
-            fun matchesMessage() = conversation.key in messageSearchKeys ||
-                listOfNotNull(conversation.draft, conversation.lastMessage).any { normalizeSmsSearchText(it).contains(query) }
+            fun matchesMessage() = conversation.key in messageSearchKeys || conversation.matchesPreview(query)
             when (searchScope) {
-                1 -> matchesChat()
+                1 -> conversation.matchesPerson(query)
                 2 -> matchesMessage()
-                else -> matchesChat() || matchesMessage()
+                else -> conversation.matchesPerson(query) || matchesMessage()
             }
         }
     }
     val sidePadding = if (showSearch) 14.dp else 8.dp
     // Only one row is pulled aside at a time. Pulling another one, scrolling and changing the list close it.
     var swipedKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(showArchived, showTrash, isSelectingConversations) { swipedKey = null }
+    LaunchedEffect(tab, showTrash, isSelectingConversations) { swipedKey = null }
 
     Column(modifier = modifier) {
-        if (showSearch && !showArchived && !showTrash) {
+        if (showSearch && !isSelectingConversations) {
             SearchTopBar(
                 query = searchQuery,
                 searchScope = searchScope,
@@ -1786,7 +1750,7 @@ private fun InboxScreen(
                     onRefresh = onRefresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-        val listState = rememberLazyListState()
+        val listState = key(tab, showTrash) { rememberLazyListState() }
         LaunchedEffect(listState) {
             snapshotFlow { listState.isScrollInProgress }.collect { isScrolling -> if (isScrolling) swipedKey = null }
         }
@@ -1898,13 +1862,18 @@ private fun InboxScreen(
                     EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
                 }
                 filteredConversations.isEmpty() -> item(key = "no-conversations") {
-                    EmptyMessage(
-                        when {
-                            showTrash -> "سطل بازیافت خالی است."
-                            showArchived -> "گفتگوی بایگانی‌شده‌ای ندارید."
-                            else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
-                        },
-                    )
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyMessage(
+                            when {
+                                showTrash -> "سطل بازیافت خالی است."
+                                tab == InboxTab.Archive -> "گفتگوی بایگانی‌شده‌ای ندارید."
+                                tab is InboxTab.Group -> "هنوز گفتگویی در این گروه نیست."
+                                groups.isMainWithoutGroups -> "گفتگویی بدون گروه ندارید."
+                                else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
+                            },
+                        )
+                        if (!showTrash && tab is InboxTab.Group) TextButton(onClick = { onAddToGroup(tab.name) }) { Text("افزودن گفتگو") }
+                    }
                 }
                 else -> itemsIndexed(
                     items = filteredConversations,
@@ -1928,7 +1897,7 @@ private fun InboxScreen(
                                 }
                             },
                             rightBar = when {
-                                showArchived || showTrash -> {
+                                conversation.isArchived || showTrash -> {
                                     {
                                         ActionBar(AppIcons.Undo, "بازگردانی به صندوق پیام‌ها") {
                                             swipedKey = null
@@ -1949,13 +1918,14 @@ private fun InboxScreen(
                         ) {
                             ConversationCard(
                                 conversation = conversation,
-                                isArchived = showArchived,
                                 isTrash = showTrash,
                                 isSelected = conversation.key in selectedConversationKeys,
                                 isSelecting = isSelectingConversations,
                                 sidePadding = sidePadding,
+                                note = if (showSearch && !showTrash) groups.placeOf(conversation) else null,
                                 onBeginSelection = { onBeginSelection(address) },
-                                onArchive = { onArchiveConversation(address, !showArchived) },
+                                onArchive = { onArchiveConversation(address, !conversation.isArchived) },
+                                onAssignGroup = { onAssignGroup(address) },
                                 onTogglePin = { onTogglePinConversation(address, !conversation.isPinned) },
                                 onRestore = { onRestoreConversation(address) },
                                 onRequestDelete = { onRequestConversationDelete(address) },
@@ -2094,17 +2064,28 @@ private fun isRtlText(value: String): Boolean {
 private fun conversationMessagePreview(message: String): String =
     message.replace(Regex("\\s+"), " ").trim()
 
+/** The [query] is normalized. A number is found with and without its country code. */
+internal fun Conversation.matchesPerson(query: String): Boolean =
+    key.contains(conversationKey(query)) ||
+        normalizeSmsSearchText(address).contains(query) ||
+        normalizeSmsSearchText(displayName.orEmpty()).contains(query)
+
+/** Looks only at what the list shows of the messages. The [query] is normalized. */
+internal fun Conversation.matchesPreview(query: String): Boolean =
+    listOfNotNull(draft, lastMessage).any { normalizeSmsSearchText(it).contains(query) }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationCard(
     conversation: Conversation,
-    isArchived: Boolean,
     isTrash: Boolean,
     isSelected: Boolean,
     isSelecting: Boolean,
     sidePadding: Dp,
+    note: String?,
     onBeginSelection: () -> Unit,
     onArchive: () -> Unit,
+    onAssignGroup: () -> Unit,
     onTogglePin: () -> Unit,
     onRestore: () -> Unit,
     onRequestDelete: () -> Unit,
@@ -2120,101 +2101,17 @@ private fun ConversationCard(
     }
 
     Box(Modifier.fillMaxWidth()) {
-        CompositionLocalProvider(
-            LocalViewConfiguration provides threeSecondViewConfiguration,
-            LocalLayoutDirection provides LayoutDirection.Ltr,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = { if (!isSelecting) menuExpanded = true },
-                    )
-                    // With the divider, 94dp from one row to the next, as in Textra.
-                    .padding(horizontal = 12.dp + sidePadding, vertical = 22.5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    ContactAvatar(
-                        displayName = conversation.displayName,
-                        address = conversation.address,
-                        modifier = Modifier.size(48.dp),
-                        selected = isSelected,
-                    )
-                    if (conversation.unreadCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(18.dp)
-                                .background(Color(0xFF00C853), CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
-                                modifier = Modifier.fillMaxWidth(),
-                                color = Color.White,
-                                fontSize = if (conversation.unreadCount > 99) 8.sp else 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip,
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    val conversationTitle = conversation.displayName ?: conversation.address
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (conversation.isPinned) {
-                            PinGlyph(tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            conversationTitle,
-                            modifier = Modifier.weight(1f),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = if (conversation.displayName == null) {
-                                MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
-                            } else {
-                                MaterialTheme.typography.bodyLarge
-                            },
-                            textAlign = if (isRtlText(conversationTitle)) TextAlign.End else TextAlign.Start,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            formatConversationTime(conversation.date),
-                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    val messagePreview = conversationMessagePreview(conversation.draft ?: conversation.lastMessage)
-                    val messagePreviewIsRtl = isRtlText(messagePreview)
-                    Text(
-                        buildAnnotatedString {
-                            if (conversation.draft != null) {
-                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary)) { append("پیش‌نویس:") }
-                                // The label must not change the direction of a number that the text begins with.
-                                append(if (messagePreviewIsRtl) "\u200F " else "\u200E ")
-                            }
-                            append(messagePreview)
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            textDirection = if (messagePreviewIsRtl) TextDirection.Rtl else TextDirection.Ltr,
-                        ),
-                        textAlign = TextAlign.Start,
-                    )
-                }
-            }
+        CompositionLocalProvider(LocalViewConfiguration provides threeSecondViewConfiguration) {
+            ConversationRow(
+                conversation = conversation,
+                isSelected = isSelected,
+                sidePadding = sidePadding,
+                note = note,
+                modifier = Modifier.combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { if (!isSelecting) menuExpanded = true },
+                ),
+            )
         }
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
             if (isTrash) {
@@ -2235,9 +2132,16 @@ private fun ConversationCard(
                     onClick = { menuExpanded = false; onTogglePin() },
                 )
                 DropdownMenuItem(
-                    text = { Text(if (isArchived) "خارج‌کردن از بایگانی" else "بایگانی گفتگو") },
+                    text = { Text(if (conversation.isArchived) "خارج‌کردن از بایگانی" else "بایگانی گفتگو") },
                     leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onArchive() },
+                )
+                DropdownMenuItem(
+                    text = { Text("گروه گفتگو") },
+                    leadingIcon = {
+                        Icon(AppIcons.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    },
+                    onClick = { menuExpanded = false; onAssignGroup() },
                 )
                 DropdownMenuItem(
                     text = { Text("انتقال به سطل بازیافت", color = MaterialTheme.colorScheme.error) },
@@ -2254,8 +2158,126 @@ private fun ConversationCard(
     }
 }
 
+/** What a list shows of a conversation. The [note] is under the time. */
 @Composable
-private fun ArchiveGlyph(tint: Color, modifier: Modifier = Modifier) {
+internal fun ConversationRow(
+    conversation: Conversation,
+    isSelected: Boolean,
+    sidePadding: Dp,
+    note: String?,
+    modifier: Modifier = Modifier,
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
+                .then(modifier)
+                // With the divider, 94dp from one row to the next, as in Textra.
+                .padding(horizontal = 12.dp + sidePadding, vertical = 22.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                ContactAvatar(
+                    displayName = conversation.displayName,
+                    address = conversation.address,
+                    modifier = Modifier.size(48.dp),
+                    selected = isSelected,
+                )
+                if (conversation.unreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(18.dp)
+                            .background(Color(0xFF00C853), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color.White,
+                            fontSize = if (conversation.unreadCount > 99) 8.sp else 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                val conversationTitle = conversation.displayName ?: conversation.address
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (conversation.isPinned) {
+                        PinGlyph(tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        conversationTitle,
+                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = if (conversation.displayName == null) {
+                            MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+                        } else {
+                            MaterialTheme.typography.bodyLarge
+                        },
+                        textAlign = if (isRtlText(conversationTitle)) TextAlign.End else TextAlign.Start,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        formatConversationTime(conversation.date),
+                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                val messagePreview = conversationMessagePreview(conversation.draft ?: conversation.lastMessage)
+                val messagePreviewIsRtl = isRtlText(messagePreview)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        buildAnnotatedString {
+                            if (conversation.draft != null) {
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary)) { append("پیش‌نویس:") }
+                                // The label must not change the direction of a number that the text begins with.
+                                append(if (messagePreviewIsRtl) "\u200F " else "\u200E ")
+                            }
+                            append(messagePreview)
+                        },
+                        modifier = Modifier.weight(1f, fill = false),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            textDirection = if (messagePreviewIsRtl) TextDirection.Rtl else TextDirection.Ltr,
+                        ),
+                        textAlign = TextAlign.Start,
+                    )
+                    if (note != null) {
+                        Text(
+                            note,
+                            modifier = Modifier.padding(start = 8.dp).widthIn(max = 120.dp),
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ArchiveGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val stroke = 2.dp.toPx()
         drawRect(
@@ -2556,23 +2578,12 @@ private fun RecipientPickerScreen(
                     }
                 }
                 if (selectedRecipients.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().background(Color(0xFF111111)).padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${selectedRecipients.size} گیرنده انتخاب شد", color = Color.White)
-                            Text(
-                                selectedRecipients.joinToString("، ") { it.name.ifBlank { it.number } },
-                                color = Color(0xFF9E9E9E),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Button(onClick = onContinue) { Text("ادامه") }
-                    }
+                    PickedBar(
+                        title = "${selectedRecipients.size} گیرنده انتخاب شد",
+                        names = selectedRecipients.map { it.name.ifBlank { it.number } },
+                        actionLabel = "ادامه",
+                        onAction = onContinue,
+                    )
                 }
             }
             FloatingActionButton(
@@ -2590,6 +2601,31 @@ private fun RecipientPickerScreen(
                     contentDescription = if (selectedTab == 2) "نمایش همهٔ مخاطبان" else "نمایش مخاطبان محبوب",
                 )
             }
+        }
+    }
+}
+
+/** The bar below a list in which several people or conversations can be chosen. */
+@Composable
+internal fun PickedBar(title: String, names: List<String>, actionLabel: String, onAction: () -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Color(0xFF111111)).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                // The number at its beginning gives no direction, so the words after it do.
+                Text(title, color = Color.White, style = LocalTextStyle.current.copy(textDirection = TextDirection.Content))
+                Text(
+                    names.joinToString("، "),
+                    color = Color(0xFF9E9E9E),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Button(onClick = onAction) { Text(actionLabel) }
         }
     }
 }
@@ -2674,7 +2710,7 @@ private fun RecipientContactPhoto(contact: RecipientContact, modifier: Modifier 
 }
 
 @Composable
-private fun EmptyMessage(message: String) {
+internal fun EmptyMessage(message: String) {
     Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 28.dp), contentAlignment = Alignment.Center) {
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
