@@ -46,11 +46,9 @@ internal object ConversationGroupsRepository {
     }
 
     fun assignGroup(context: Context, addresses: Set<String>, groupName: String?) {
-        val assignments = loadAssignments(context).toMutableMap()
-        addresses.forEach { address ->
-            if (groupName.isNullOrBlank()) assignments.remove(address) else assignments[address] = groupName
-        }
-        saveAssignments(context, assignments)
+        val keys = addresses.mapTo(mutableSetOf(), ::conversationKey)
+        val others = loadAssignments(context).filterKeys { conversationKey(it) !in keys }
+        saveAssignments(context, if (groupName.isNullOrBlank()) others else others + keys.associateWith { groupName })
     }
 
     fun renameGroup(context: Context, oldName: String, rawNewName: String): Boolean {

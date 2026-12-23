@@ -7,11 +7,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.net.Uri
 import android.provider.BaseColumns
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone as PhoneContract
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
+import android.telephony.PhoneNumberUtils
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import java.text.Normalizer
@@ -65,7 +68,10 @@ internal data class Conversation(
     val messageId: Long,
     val unreadCount: Int = 0,
     val isPinned: Boolean = false,
-)
+) {
+    /** Tells conversations apart. The address can change to another way to write the same number. */
+    val key: String = conversationKey(address)
+}
 
 internal data class ConversationFlags(
     val isPinned: Boolean,
@@ -74,7 +80,7 @@ internal data class ConversationFlags(
 
 /**
  * One move of a conversation to the trash. It covers the messages that were there at that moment, so what the sender writes
- * later is in the inbox and is not deleted with them.
+ * later is in the inbox and is not deleted with them. Where a number is written in several ways, each has its own entry.
  */
 internal data class TrashEntry(
     val address: String,
@@ -87,9 +93,9 @@ internal data class TrashEntry(
 ) {
     fun covers(messageId: Long, date: Long) = messageId <= lastId && date <= lastDate
 
-    /** The same as [covers], in SQL. */
+    /** The same as [covers], in SQL. The address is the argument. */
     val condition: String
-        get() = "(${BaseColumns._ID} <= $lastId AND ${Telephony.Sms.DATE} <= $lastDate)"
+        get() = "(${Telephony.Sms.ADDRESS} = ? AND ${BaseColumns._ID} <= $lastId AND ${Telephony.Sms.DATE} <= $lastDate)"
 
     fun serialize() = "$deletedAt|$lastId|$lastDate|$fromArchive|$address"
 
@@ -110,12 +116,19 @@ internal data class TrashEntry(
     }
 }
 
+/** Stands for the address of messages that have none. */
+internal const val UNKNOWN_SENDER = "شمارهٔ ناشناس"
+
 internal object SmsRepository {
     private const val PREFERENCES_NAME = "sms_app_preferences"
-    private const val ARCHIVED_ADDRESSES_KEY = "archived_conversation_addresses"
+    private const val ARCHIVED_CONVERSATIONS_KEY = "archived_conversations"
+    private const val OLD_ARCHIVED_ADDRESSES_KEY = "archived_conversation_addresses"
     private const val TRASHED_CONVERSATIONS_KEY = "trashed_conversations"
-    private const val PINNED_ADDRESSES_KEY = "pinned_conversation_addresses"
+    private const val PINNED_CONVERSATIONS_KEY = "pinned_conversation_addresses"
     private const val TRASH_RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1000
+
+    /** The network gives times in whole seconds, so two messages can have the same. The phone numbers them as they arrive. */
+    private const val NEWEST_FIRST = "${Telephony.Sms.DATE} DESC, ${BaseColumns._ID} DESC"
 
     private val projection = arrayOf(
         BaseColumns._ID,
@@ -133,44 +146,63 @@ internal object SmsRepository {
     ): List<Conversation> {
         purgeExpiredConversations(context)
         val isInFolder = folderFilter(context, includeArchived, includeDeleted)
-        val pinnedAddresses = pinnedAddresses(context)
+        val pinned = storedConversations(context, PINNED_CONVERSATIONS_KEY)
         val unreadCounts = mutableMapOf<String, Int>()
-        val latestByAddress = LinkedHashMap<String, Conversation>()
-        context.contentResolver.query(
-            Telephony.Sms.CONTENT_URI,
-            projection,
-            null,
-            null,
-            "${Telephony.Sms.DATE} DESC",
-        )?.use { cursor ->
-            var rows = 0
-            while (cursor.moveToNext() && rows++ < 600) {
-                val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: "شمارهٔ ناشناس"
-                if (!isInFolder(address, cursor.getLong(0), cursor.getLong(3))) continue
-                if (cursor.getInt(4) == Telephony.Sms.MESSAGE_TYPE_INBOX && cursor.getInt(5) == 0) {
-                    unreadCounts[address] = (unreadCounts[address] ?: 0) + 1
-                }
-                if (!latestByAddress.containsKey(address)) {
-                    latestByAddress[address] = Conversation(
-                        address = address,
-                        displayName = lookupContactName(context, address),
-                        lastMessage = cursor.getString(2).orEmpty(),
-                        date = cursor.getLong(3),
-                        messageId = cursor.getLong(0),
-                    )
-                }
+        val conversations = LinkedHashMap<String, Conversation>()
+        // This goes through every message on the phone, so the texts follow later, only for the messages that the list shows.
+        val columns = arrayOf(BaseColumns._ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ)
+        readMessages(context, columns, order = NEWEST_FIRST) { cursor ->
+            val messageId = cursor.getLong(0)
+            val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: UNKNOWN_SENDER
+            val date = cursor.getLong(2)
+            if (!isInFolder(address, messageId, date)) return@readMessages
+            val key = conversationKey(address)
+            val conversation = conversations.getOrPut(key) {
+                Conversation(address, displayName = null, lastMessage = "", date, messageId, isPinned = key in pinned)
+            }
+            // Answers go to this address, and with its country code a number can be reached from abroad as well.
+            if (address.startsWith("+") && !conversation.address.startsWith("+")) {
+                conversations[key] = conversation.copy(address = address)
+            }
+            if (cursor.getInt(3) == Telephony.Sms.MESSAGE_TYPE_INBOX && cursor.getInt(4) == 0) {
+                unreadCounts[key] = (unreadCounts[key] ?: 0) + 1
             }
         }
-        return latestByAddress.values
-            .map { conversation ->
+        val texts = messageTexts(context, conversations.values.map { it.messageId })
+        val nameOf = contactNames(context)
+        return conversations
+            .map { (key, conversation) ->
                 conversation.copy(
-                    unreadCount = unreadCounts[conversation.address] ?: 0,
-                    isPinned = conversation.address in pinnedAddresses,
+                    displayName = nameOf(conversation.address),
+                    lastMessage = texts[conversation.messageId].orEmpty(),
+                    unreadCount = unreadCounts[key] ?: 0,
                 )
             }
-            .sortedWith(compareByDescending<Conversation> { it.isPinned }.thenByDescending { it.date })
+            .sortedByDescending { it.isPinned }
     }
 
+    private fun messageTexts(context: Context, messageIds: List<Long>): Map<Long, String> = buildMap {
+        messageIds.chunked(500).forEach { ids ->
+            val columns = arrayOf(BaseColumns._ID, Telephony.Sms.BODY)
+            readMessages(context, columns, selection = "${BaseColumns._ID} IN (${ids.joinToString(",")})") { cursor ->
+                put(cursor.getLong(0), cursor.getString(1).orEmpty())
+            }
+        }
+    }
+
+    private inline fun readMessages(
+        context: Context,
+        columns: Array<String>,
+        selection: String? = null,
+        order: String? = null,
+        read: (Cursor) -> Unit,
+    ) {
+        val messages = context.contentResolver.query(Telephony.Sms.CONTENT_URI, columns, selection, null, order)
+            ?: throw IllegalStateException("SMS provider returned no cursor")
+        messages.use { cursor -> while (cursor.moveToNext()) read(cursor) }
+    }
+
+    /** Each result has the address of the message that was found, because [folderFilter] asks for that one. */
     fun searchMessageConversations(
         context: Context,
         query: String,
@@ -181,8 +213,8 @@ internal object SmsRepository {
         if (needle.isBlank()) return emptyList()
 
         val isInFolder = folderFilter(context, includeArchived, includeDeleted)
-        val pinnedAddresses = pinnedAddresses(context)
-        val matchesByAddress = LinkedHashMap<String, Conversation>()
+        val pinned = storedConversations(context, PINNED_CONVERSATIONS_KEY)
+        val matches = LinkedHashMap<String, Conversation>()
 
         // SMS providers differ in which SQL expressions they accept in selectionArgs.
         // Read the ordered history and match in Kotlin so a provider-specific LIKE/ESCAPE
@@ -192,29 +224,32 @@ internal object SmsRepository {
             projection,
             null,
             null,
-            "${Telephony.Sms.DATE} DESC",
+            NEWEST_FIRST,
         ) ?: throw IllegalStateException("SMS provider returned no search cursor")
         cursor.use {
-            while (it.moveToNext() && matchesByAddress.size < 100) {
+            while (it.moveToNext() && matches.size < 100) {
                 val body = it.getString(2).orEmpty()
                 if (!normalizeSmsSearchText(body).contains(needle)) continue
 
                 val address = it.getString(1)?.takeIf(String::isNotBlank) ?: continue
-                if (address !in matchesByAddress && isInFolder(address, it.getLong(0), it.getLong(3))) {
-                    matchesByAddress[address] = Conversation(
+                val key = conversationKey(address)
+                if (key !in matches && isInFolder(address, it.getLong(0), it.getLong(3))) {
+                    matches[key] = Conversation(
                         address = address,
-                        displayName = runCatching { lookupContactName(context, address) }.getOrNull(),
+                        displayName = null,
                         lastMessage = body,
                         date = it.getLong(3),
                         messageId = it.getLong(0),
-                        isPinned = address in pinnedAddresses,
+                        isPinned = key in pinned,
                     )
                 }
             }
         }
 
-        return matchesByAddress.values
-            .sortedWith(compareByDescending<Conversation> { it.isPinned }.thenByDescending { it.date })
+        val nameOf = contactNames(context)
+        return matches.values
+            .map { it.copy(displayName = nameOf(it.address)) }
+            .sortedByDescending { it.isPinned }
     }
 
     /**
@@ -222,38 +257,27 @@ internal object SmsRepository {
      * delete in the trash, and with later ones in the inbox or the archive.
      */
     fun folderFilter(context: Context, archived: Boolean, trash: Boolean): (address: String, messageId: Long, date: Long) -> Boolean {
-        val archivedAddresses = archivedAddresses(context)
         val entries = trashEntries(context).groupBy { it.address }
+        // The screen also asks when there is nothing to filter, and the first reading after an update goes through all messages.
+        val archivedConversations by lazy { archivedConversations(context) }
         return { address, messageId, date ->
             val isTrashed = entries[address].orEmpty().any { it.covers(messageId, date) }
-            if (trash) isTrashed else !isTrashed && (address in archivedAddresses) == archived
+            if (trash) isTrashed else !isTrashed && (conversationKey(address) in archivedConversations) == archived
         }
     }
 
     fun purgeExpiredConversations(context: Context) {
-        convertOldTrashEntries(context)
+        // Any change rewrites the entries of older versions, and this must have seen them before.
+        archivedConversations(context)
         val now = System.currentTimeMillis()
         trashEntries(context).filter { now - it.deletedAt >= TRASH_RETENTION_MILLIS }.forEach { entry ->
             runCatching {
-                context.contentResolver.delete(
-                    Telephony.Sms.CONTENT_URI,
-                    "${Telephony.Sms.ADDRESS} = ? AND ${entry.condition}",
-                    arrayOf(entry.address),
-                )
+                context.contentResolver.delete(Telephony.Sms.CONTENT_URI, entry.condition, arrayOf(entry.address))
             }.onSuccess {
                 changeTrash(context) { it - entry }
                 unarchiveIfGone(context, entry.address)
             }
         }
-    }
-
-    /** Up to version 0.1.51 a conversation deleted from the archive stayed archived, which would keep its new messages out of the inbox. */
-    private fun convertOldTrashEntries(context: Context) {
-        val stored = storedTrash(context)
-        val old = trashEntries(context).filter { it.serialize() !in stored }
-        if (old.isEmpty()) return
-        old.forEach { setConversationArchived(context, it.address, archived = false) }
-        changeTrash(context) { it }
     }
 
     fun millisUntilNextTrashExpiration(context: Context): Long? {
@@ -263,29 +287,26 @@ internal object SmsRepository {
 
     /** Moves the messages that the conversations have now to the trash. The result is for [undoMoveToTrash]. */
     fun moveToTrash(context: Context, addresses: Set<String>): Set<TrashEntry> {
-        val archivedAddresses = archivedAddresses(context)
-        val moved = addresses.mapTo(mutableSetOf()) { newTrashEntry(context, it, fromArchive = it in archivedAddresses) }
+        val keys = addresses.mapTo(mutableSetOf(), ::conversationKey)
+        val archived = archivedConversations(context)
+        val deletedAt = System.currentTimeMillis()
+        val entries = mutableMapOf<String, TrashEntry>()
+        readMessages(context, arrayOf(BaseColumns._ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE)) { cursor ->
+            val address = cursor.getString(1) ?: return@readMessages
+            val key = conversationKey(address)
+            if (key !in keys) return@readMessages
+            val entry = entries[address] ?: TrashEntry(address, deletedAt, lastId = 0, lastDate = 0, fromArchive = key in archived)
+            entries[address] = entry.copy(lastId = maxOf(entry.lastId, cursor.getLong(0)), lastDate = maxOf(entry.lastDate, cursor.getLong(2)))
+        }
+        // Messages without an address share this row in the list, and no address finds them. The time alone covers those.
+        if (UNKNOWN_SENDER in keys) {
+            entries[UNKNOWN_SENDER] = TrashEntry(UNKNOWN_SENDER, deletedAt, fromArchive = UNKNOWN_SENDER in archived)
+        }
+        val moved = entries.values.toSet()
         changeTrash(context) { it + moved }
         // The conversation is over, so what comes later starts in the inbox.
         moved.filter { it.fromArchive }.forEach { setConversationArchived(context, it.address, archived = false) }
         return moved
-    }
-
-    private fun newTrashEntry(context: Context, address: String, fromArchive: Boolean): TrashEntry {
-        val entry = TrashEntry(address, deletedAt = System.currentTimeMillis(), fromArchive = fromArchive)
-        val messages = mutableListOf<Pair<Long, Long>>()
-        context.contentResolver.query(
-            Telephony.Sms.CONTENT_URI,
-            arrayOf(BaseColumns._ID, Telephony.Sms.DATE),
-            "${Telephony.Sms.ADDRESS} = ?",
-            arrayOf(address),
-            null,
-        )?.use { cursor ->
-            while (cursor.moveToNext()) messages += cursor.getLong(0) to cursor.getLong(1)
-        }
-        // Messages without an address share this row in the list, and no address finds them. The time alone covers those.
-        if (messages.isEmpty() || address == "شمارهٔ ناشناس") return entry
-        return entry.copy(lastId = messages.maxOf { it.first }, lastDate = messages.maxOf { it.second })
     }
 
     fun undoMoveToTrash(context: Context, moved: Set<TrashEntry>) {
@@ -297,18 +318,16 @@ internal object SmsRepository {
 
     /** Deletes what the trash holds of the conversation. Later messages stay. */
     fun deleteConversationPermanently(context: Context, address: String): Int {
-        val deletedCount = context.contentResolver.delete(
-            Telephony.Sms.CONTENT_URI,
-            selection(context, address, inTrash = true),
-            arrayOf(address),
-        )
+        val trashed = messagesOf(context, address, inTrash = true)
+        val deletedCount = context.contentResolver.delete(Telephony.Sms.CONTENT_URI, trashed.condition, trashed.arguments)
         removeTrashEntries(context, address)
         unarchiveIfGone(context, address)
         return deletedCount
     }
 
     private fun removeTrashEntries(context: Context, address: String) {
-        changeTrash(context) { entries -> entries.filterNotTo(mutableSetOf()) { it.address == address } }
+        val key = conversationKey(address)
+        changeTrash(context) { entries -> entries.filterNotTo(mutableSetOf()) { conversationKey(it.address) == key } }
     }
 
     private fun unarchiveIfGone(context: Context, address: String) {
@@ -317,40 +336,71 @@ internal object SmsRepository {
 
     fun setConversationArchived(context: Context, address: String, archived: Boolean) {
         if (address.isBlank()) return
-        val addresses = archivedAddresses(context).toMutableSet()
-        if (archived) addresses.add(address) else addresses.remove(address)
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(ARCHIVED_ADDRESSES_KEY, addresses)
+        val conversations = archivedConversations(context)
+        val key = conversationKey(address)
+        storeConversations(context, ARCHIVED_CONVERSATIONS_KEY, if (archived) conversations + key else conversations - key)
+    }
+
+    private fun archivedConversations(context: Context): Set<String> {
+        // Without access to the messages this fails, and the next call tries again.
+        runCatching { convertOldArchive(context) }
+        return storedConversations(context, ARCHIVED_CONVERSATIONS_KEY)
+    }
+
+    /**
+     * Up to version 0.1.52 every way to write a number was a conversation of its own. If only some of them were archived, new
+     * messages could still come to the inbox, and there the whole conversation goes now.
+     */
+    @Synchronized
+    private fun convertOldArchive(context: Context) {
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val oldAddresses = preferences.getStringSet(OLD_ARCHIVED_ADDRESSES_KEY, null)?.toSet() ?: return
+        val storedTrash = storedTrash(context)
+        val entries = trashEntries(context)
+        // Up to version 0.1.51, which wrote other entries, a conversation deleted from the archive stayed archived. That would keep
+        // its new messages out of the inbox.
+        val archivedAddresses = oldAddresses - entries.filter { it.serialize() !in storedTrash }.mapTo(mutableSetOf()) { it.address }
+        val trashed = entries.groupBy { it.address }
+        val inInbox = mutableSetOf<String>()
+        readMessages(context, arrayOf(BaseColumns._ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE)) { cursor ->
+            val address = cursor.getString(1) ?: return@readMessages
+            val isTrashed = trashed[address].orEmpty().any { it.covers(cursor.getLong(0), cursor.getLong(2)) }
+            if (!isTrashed && address !in archivedAddresses) inInbox += conversationKey(address)
+        }
+        preferences.edit()
+            .putStringSet(ARCHIVED_CONVERSATIONS_KEY, archivedAddresses.mapTo(mutableSetOf(), ::conversationKey) - inInbox)
+            .remove(OLD_ARCHIVED_ADDRESSES_KEY)
             .apply()
     }
 
-    private fun archivedAddresses(context: Context): Set<String> = context
-        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-        .getStringSet(ARCHIVED_ADDRESSES_KEY, emptySet())
-        ?.toSet()
-        .orEmpty()
-
-    fun conversationFlags(context: Context, address: String) = ConversationFlags(
-        isPinned = address in pinnedAddresses(context),
-        isArchived = address in archivedAddresses(context),
-    )
+    fun conversationFlags(context: Context, address: String): ConversationFlags {
+        val key = conversationKey(address)
+        return ConversationFlags(
+            isPinned = key in storedConversations(context, PINNED_CONVERSATIONS_KEY),
+            isArchived = key in archivedConversations(context),
+        )
+    }
 
     fun setConversationPinned(context: Context, address: String, pinned: Boolean) {
         if (address.isBlank()) return
-        val addresses = pinnedAddresses(context).toMutableSet()
-        if (pinned) addresses.add(address) else addresses.remove(address)
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(PINNED_ADDRESSES_KEY, addresses)
-            .apply()
+        val conversations = storedConversations(context, PINNED_CONVERSATIONS_KEY)
+        val key = conversationKey(address)
+        storeConversations(context, PINNED_CONVERSATIONS_KEY, if (pinned) conversations + key else conversations - key)
     }
 
-    private fun pinnedAddresses(context: Context): Set<String> = context
+    /** The keys of the pinned or archived conversations. Up to version 0.1.52 addresses were stored, and those become keys here. */
+    private fun storedConversations(context: Context, preference: String): Set<String> = context
         .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-        .getStringSet(PINNED_ADDRESSES_KEY, emptySet())
-        ?.toSet()
+        .getStringSet(preference, emptySet())
         .orEmpty()
+        .mapTo(mutableSetOf(), ::conversationKey)
+
+    private fun storeConversations(context: Context, preference: String, keys: Set<String>) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(preference, keys)
+            .apply()
+    }
 
     private fun storedTrash(context: Context): Set<String> = context
         .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -370,14 +420,63 @@ internal object SmsRepository {
             .apply()
     }
 
-    /** Selects the messages of a conversation that are in the trash, or the others. The address is the only argument. */
-    private fun selection(context: Context, address: String, inTrash: Boolean): String {
-        val trashed = trashEntries(context).filter { it.address == address }.joinToString(" OR ") { it.condition }.ifEmpty { "0" }
-        return "${Telephony.Sms.ADDRESS} = ? AND " + if (inTrash) "($trashed)" else "NOT ($trashed)"
+    private class Messages(val condition: String, val arguments: Array<String>)
+
+    /** The messages of a conversation that are in the trash, or the others. */
+    private fun messagesOf(context: Context, address: String, inTrash: Boolean): Messages {
+        val key = conversationKey(address)
+        val addresses = mutableSetOf(address)
+        readMessages(context, arrayOf(Telephony.Sms.ADDRESS)) { cursor ->
+            cursor.getString(0)?.let { if (conversationKey(it) == key) addresses += it }
+        }
+        val entries = trashEntries(context).filter { it.address in addresses }
+        val isOfConversation = "${Telephony.Sms.ADDRESS} IN (${addresses.joinToString(",") { "?" }})"
+        val isTrashed = entries.joinToString(" OR ") { it.condition }.ifEmpty { "0" }
+        return Messages(
+            condition = "$isOfConversation AND " + if (inTrash) "($isTrashed)" else "NOT ($isTrashed)",
+            arguments = (addresses.toList() + entries.map { it.address }).toTypedArray(),
+        )
+    }
+
+    /**
+     * Gives the name for a number from the contacts. The list asks for hundreds of names, and one query for all contacts is much
+     * faster than one for each number.
+     */
+    private fun contactNames(context: Context): (address: String) -> String? {
+        val names = mutableMapOf<String, MutableSet<String>>()
+        val endings = mutableSetOf<String>()
+        // Without the contacts the list still shows the numbers.
+        runCatching {
+            context.contentResolver.query(
+                PhoneContract.CONTENT_URI,
+                arrayOf(PhoneContract.NUMBER, PhoneContract.NORMALIZED_NUMBER, PhoneContract.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val number = cursor.getString(0) ?: continue
+                    // Android compares an address with these two.
+                    listOfNotNull(PhoneNumberUtils.normalizeNumber(number), cursor.getString(1))
+                        .forEach { endings += it.takeLast(COMPARED_DIGITS) }
+                    cursor.getString(2)?.takeIf(String::isNotBlank)
+                        ?.let { name -> names.getOrPut(conversationKey(number)) { mutableSetOf() } += name }
+                }
+            }
+        }
+        return { address ->
+            val key = conversationKey(address)
+            when {
+                names[key]?.size == 1 -> names.getValue(key).single()
+                // Contacts that share a number, or one that writes it in a way that only Android sees through. Android decides.
+                key in names || key.takeLast(COMPARED_DIGITS) in endings -> runCatching { lookupContactName(context, address) }.getOrNull()
+                else -> null
+            }
+        }
     }
 
     fun lookupContactName(context: Context, number: String): String? {
-        if (number.isBlank() || number == "شمارهٔ ناشناس" ||
+        if (number.isBlank() || number == UNKNOWN_SENDER ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
         ) return null
 
@@ -413,18 +512,17 @@ internal object SmsRepository {
 
     /** The messages of a conversation that are in the trash, or the others. */
     fun loadThread(context: Context, address: String, inTrash: Boolean): List<SmsItem> {
-        val messages = selection(context, address, inTrash)
-        markRead(context, address, messages)
+        val messages = messagesOf(context, address, inTrash)
+        if (address.isNotBlank()) markRead(context, messages)
         val items = mutableListOf<SmsItem>()
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
             projection + Telephony.Sms.SUBSCRIPTION_ID,
-            messages,
-            arrayOf(address),
-            "${Telephony.Sms.DATE} DESC",
+            messages.condition,
+            messages.arguments,
+            NEWEST_FIRST,
         )?.use { cursor ->
-            var rows = 0
-            while (cursor.moveToNext() && rows++ < 250) {
+            while (cursor.moveToNext()) {
                 items += SmsItem(
                     id = cursor.getLong(0),
                     address = cursor.getString(1).orEmpty(),
@@ -440,24 +538,24 @@ internal object SmsRepository {
 
     /** All messages of the conversation outside the trash, sent and received. */
     fun messageCount(context: Context, address: String): Int = runCatching {
+        val messages = messagesOf(context, address, inTrash = false)
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
             arrayOf(BaseColumns._ID),
-            selection(context, address, inTrash = false),
-            arrayOf(address),
+            messages.condition,
+            messages.arguments,
             null,
         )?.use { it.count }
     }.getOrNull() ?: 0
 
-    private fun markRead(context: Context, address: String, messages: String) {
-        if (address.isBlank()) return
+    private fun markRead(context: Context, messages: Messages) {
         // The open thread reloads whenever the provider reports a change. Writing only when something
         // is unread keeps a provider that also reports empty updates from reloading it forever.
         val hasUnread = context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
             arrayOf(BaseColumns._ID),
-            "$messages AND ${Telephony.Sms.READ} = 0",
-            arrayOf(address),
+            "${messages.condition} AND ${Telephony.Sms.READ} = 0",
+            messages.arguments,
             null,
         )?.use { it.moveToFirst() } ?: false
         if (!hasUnread) return
@@ -468,8 +566,8 @@ internal object SmsRepository {
         context.contentResolver.update(
             Telephony.Sms.CONTENT_URI,
             values,
-            "$messages AND ${Telephony.Sms.READ} = 0",
-            arrayOf(address),
+            "${messages.condition} AND ${Telephony.Sms.READ} = 0",
+            messages.arguments,
         )
     }
 

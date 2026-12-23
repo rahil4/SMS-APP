@@ -333,7 +333,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendMessage(addresses: List<String>, body: String, subscriptionId: Int?) {
-        val recipients = addresses.map(String::trim).filter(String::isNotBlank).distinct()
+        val recipients = addresses.map(String::trim).filter(String::isNotBlank).distinctBy(::conversationKey)
         if (recipients.isEmpty()) {
             toast("حداقل یک گیرنده انتخاب کنید.")
             return
@@ -434,7 +434,8 @@ private fun SmsApp(
             var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
             var showDeleteSelectionDialog by remember { mutableStateOf(false) }
             var threadContactName by remember(selectedAddress) {
-                mutableStateOf(pickedContact?.second ?: conversations.firstOrNull { it.address == selectedAddress }?.displayName)
+                val key = selectedAddress?.let(::conversationKey)
+                mutableStateOf(pickedContact?.second ?: conversations.firstOrNull { it.key == key }?.displayName)
             }
             val defaultHeaderColor = MaterialTheme.colorScheme.primary
             val headerAddress = selectedAddress ?: selectedRecipients.singleOrNull()?.number
@@ -469,7 +470,7 @@ private fun SmsApp(
             var deleteToast by remember { mutableStateOf<Toast?>(null) }
             var pendingConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
             var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
-            var selectedConversationAddresses by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+            var selectedConversationKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
             var conversationGroups by remember { mutableStateOf(ConversationGroupsRepository.loadGroups(context)) }
             var showCreateGroupDialog by remember { mutableStateOf(false) }
             var showAssignGroupDialog by remember { mutableStateOf(false) }
@@ -547,7 +548,8 @@ private fun SmsApp(
 
             /** Storing the change and reading the list again takes a moment, so conversations that leave its folder disappear right away. */
             fun removeFromList(addresses: Set<String>, store: suspend () -> Unit = {}) {
-                conversations = conversations.filterNot { it.address in addresses }
+                val keys = addresses.map(::conversationKey)
+                conversations = conversations.filterNot { it.key in keys }
                 removals++
                 scope.launch {
                     store()
@@ -555,6 +557,9 @@ private fun SmsApp(
                     onRefresh()
                 }
             }
+
+            /** Whether one of these conversations is open. The list can have it under another way to write its number. */
+            fun isOpen(addresses: Set<String>) = selectedAddress?.let(::conversationKey) in addresses.map(::conversationKey)
 
             fun closeThread() {
                 selectedAddress = null
@@ -578,7 +583,7 @@ private fun SmsApp(
                 removeFromList(addresses) {
                     try {
                         undoableDelete = withContext(Dispatchers.IO) { SmsRepository.moveToTrash(context, addresses) }
-                        if (selectedAddress in addresses) closeThread()
+                        if (isOpen(addresses)) closeThread()
                         TrashCleanupScheduler.schedule(context)
                         deleteToast = Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG)
                             .also(Toast::show)
@@ -599,6 +604,12 @@ private fun SmsApp(
                 requestRefresh()
             }
 
+            /** For conversations that have left the trash in another way. */
+            fun forgetDelete(addresses: Set<String>) {
+                val keys = addresses.map(::conversationKey)
+                undoableDelete = undoableDelete.filterNotTo(mutableSetOf()) { conversationKey(it.address) in keys }
+            }
+
             fun moveConversationToTrash(address: String) = moveConversationsToTrash(setOf(address))
 
             fun restoreConversationsToMain(addresses: Set<String>) {
@@ -606,10 +617,10 @@ private fun SmsApp(
                     SmsRepository.restoreFromTrash(context, it)
                     SmsRepository.setConversationArchived(context, it, archived = false)
                 }
-                if (selectedAddress in addresses) isThreadInTrash = false
+                if (isOpen(addresses)) isThreadInTrash = false
                 TrashCleanupScheduler.schedule(context)
                 Toast.makeText(context, "${addresses.size} گفتگو به بخش اصلی بازگردانده شد.", Toast.LENGTH_SHORT).show()
-                undoableDelete = undoableDelete.filterNotTo(mutableSetOf()) { it.address in addresses }
+                forgetDelete(addresses)
                 removeFromList(addresses)
             }
 
@@ -626,8 +637,8 @@ private fun SmsApp(
             }
 
             fun permanentlyDeleteConversations(addresses: Set<String>) {
-                if (selectedAddress in addresses) closeThread()
-                undoableDelete = undoableDelete.filterNotTo(mutableSetOf()) { it.address in addresses }
+                if (isOpen(addresses)) closeThread()
+                forgetDelete(addresses)
                 scope.launch {
                     try {
                         val count = withContext(Dispatchers.IO) {
@@ -651,16 +662,13 @@ private fun SmsApp(
             fun permanentlyDeleteConversation(address: String) = permanentlyDeleteConversations(setOf(address))
 
             fun toggleConversationSelection(address: String) {
-                selectedConversationAddresses = if (address in selectedConversationAddresses) {
-                    selectedConversationAddresses - address
-                } else {
-                    selectedConversationAddresses + address
-                }
-                if (selectedConversationAddresses.isEmpty()) isSelectingConversations = false
+                val key = conversationKey(address)
+                selectedConversationKeys = if (key in selectedConversationKeys) selectedConversationKeys - key else selectedConversationKeys + key
+                if (selectedConversationKeys.isEmpty()) isSelectingConversations = false
             }
 
             fun clearConversationSelection() {
-                selectedConversationAddresses = emptySet()
+                selectedConversationKeys = emptySet()
                 isSelectingConversations = false
             }
 
@@ -752,8 +760,8 @@ private fun SmsApp(
                     Toast.makeText(context, "شمارهٔ تلفن معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
                     return
                 }
-                val key = recipientNumberKey(number)
-                if (selectedRecipients.none { recipientNumberKey(it.number) == key }) {
+                val key = conversationKey(number)
+                if (selectedRecipients.none { conversationKey(it.number) == key }) {
                     selectedRecipients = selectedRecipients + RecipientContact(
                         rowId = "manual:$number",
                         contactId = "",
@@ -1017,7 +1025,7 @@ private fun SmsApp(
                                     style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
                                 isSelectingConversations -> Text(
-                                    "${selectedConversationAddresses.size} گفتگو",
+                                    "${selectedConversationKeys.size} گفتگو",
                                     fontWeight = FontWeight.SemiBold,
                                     style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
@@ -1058,17 +1066,17 @@ private fun SmsApp(
                                     Icon(Icons.Filled.Close, contentDescription = "بستن انتخاب گیرندگان")
                                 }
                             } else if (isSelectingConversations) {
-                                val canAct = selectedConversationAddresses.isNotEmpty()
-                                TopBarButton("گروه", enabled = canAct) { requestGroupAssignment(selectedConversationAddresses) }
+                                val canAct = selectedConversationKeys.isNotEmpty()
+                                TopBarButton("گروه", enabled = canAct) { requestGroupAssignment(selectedConversationKeys) }
                                 if (showTrash) {
                                     TopBarButton("بازیابی", enabled = canAct) {
-                                        restoreConversationsToMain(selectedConversationAddresses)
+                                        restoreConversationsToMain(selectedConversationKeys)
                                         clearConversationSelection()
                                     }
                                     IconButton(
                                         enabled = canAct,
                                         onClick = {
-                                            pendingConversationAddresses = selectedConversationAddresses
+                                            pendingConversationAddresses = selectedConversationKeys
                                             showPermanentDeleteDialog = true
                                         },
                                     ) {
@@ -1076,13 +1084,13 @@ private fun SmsApp(
                                     }
                                 } else {
                                     TopBarButton(if (showArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
-                                        archiveConversations(selectedConversationAddresses, archived = !showArchived)
+                                        archiveConversations(selectedConversationKeys, archived = !showArchived)
                                         clearConversationSelection()
                                     }
                                     IconButton(
                                         enabled = canAct,
                                         onClick = {
-                                            pendingConversationAddresses = selectedConversationAddresses
+                                            pendingConversationAddresses = selectedConversationKeys
                                             showConversationDeleteDialog = true
                                         },
                                     ) {
@@ -1191,9 +1199,9 @@ private fun SmsApp(
                             onRequestContactsPermission = onRequestContactsPermission,
                             selectedRecipients = selectedRecipients,
                             onToggleRecipient = { contact ->
-                                val key = recipientNumberKey(contact.number)
-                                selectedRecipients = if (selectedRecipients.any { recipientNumberKey(it.number) == key }) {
-                                    selectedRecipients.filterNot { recipientNumberKey(it.number) == key }
+                                val key = conversationKey(contact.number)
+                                selectedRecipients = if (selectedRecipients.any { conversationKey(it.number) == key }) {
+                                    selectedRecipients.filterNot { conversationKey(it.number) == key }
                                 } else {
                                     selectedRecipients + contact
                                 }
@@ -1242,8 +1250,8 @@ private fun SmsApp(
                                 showRecipientPicker = true
                             },
                             onRemoveRecipient = { number ->
-                                val key = recipientNumberKey(number)
-                                selectedRecipients = selectedRecipients.filterNot { recipientNumberKey(it.number) == key }
+                                val key = conversationKey(number)
+                                selectedRecipients = selectedRecipients.filterNot { conversationKey(it.number) == key }
                                 if (selectedRecipients.isEmpty()) onClearPickedContact()
                                 else onSetPickedContact(selectedRecipients.first().number to selectedRecipients.first().name)
                             },
@@ -1318,10 +1326,10 @@ private fun SmsApp(
                                 showPermanentDeleteDialog = true
                             },
                             onBeginSelection = { address ->
-                                selectedConversationAddresses = setOf(address)
+                                selectedConversationKeys = setOf(conversationKey(address))
                                 isSelectingConversations = true
                             },
-                            selectedConversationAddresses = selectedConversationAddresses,
+                            selectedConversationKeys = selectedConversationKeys,
                             isSelectingConversations = isSelectingConversations,
                             onOpen = { address ->
                                 if (isSelectingConversations) {
@@ -1690,36 +1698,41 @@ private fun InboxScreen(
     onRequestConversationDelete: (String) -> Unit,
     onRequestPermanentDelete: (String) -> Unit,
     onBeginSelection: (String) -> Unit,
-    selectedConversationAddresses: Set<String>,
+    selectedConversationKeys: Set<String>,
     isSelectingConversations: Boolean,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val messageSearchAddresses = messageSearchConversations.mapTo(mutableSetOf()) { it.address }
-    val searchCandidates = if (showSearch && searchQuery.isNotBlank() && searchScope != 1) {
-        (conversations + messageSearchConversations).distinctBy { it.address }
-    } else {
-        conversations
-    }
-    val query = searchQuery.trim()
-    val normalizedQuery = normalizeSmsSearchText(query)
-    val filteredConversations = searchCandidates.filter { conversation ->
-        val matchesChat = normalizeSmsSearchText(conversation.address).contains(normalizedQuery) ||
-            normalizeSmsSearchText(conversation.displayName.orEmpty()).contains(normalizedQuery)
-        val matchesMessage = conversation.address in messageSearchAddresses ||
-            normalizeSmsSearchText(conversation.lastMessage).contains(normalizedQuery)
-        val matchesQuery = when (searchScope) {
-            1 -> matchesChat
-            2 -> matchesMessage
-            else -> matchesChat || matchesMessage
+    // There can be thousands of conversations, so they are searched only when something has changed.
+    val filteredConversations = remember(conversations, messageSearchConversations, showSearch, searchQuery, searchScope) {
+        val query = normalizeSmsSearchText(searchQuery)
+        if (query.isEmpty()) return@remember conversations
+        val numberQuery = conversationKey(query)
+        val messageSearchKeys = messageSearchConversations.mapTo(mutableSetOf()) { it.key }
+        val searchCandidates = if (showSearch && searchScope != 1) {
+            (conversations + messageSearchConversations).distinctBy { it.key }
+        } else {
+            conversations
         }
-        matchesQuery
+        searchCandidates.filter { conversation ->
+            // A number is found with and without its country code.
+            fun matchesChat() = conversation.key.contains(numberQuery) ||
+                normalizeSmsSearchText(conversation.address).contains(query) ||
+                normalizeSmsSearchText(conversation.displayName.orEmpty()).contains(query)
+            fun matchesMessage() = conversation.key in messageSearchKeys ||
+                normalizeSmsSearchText(conversation.lastMessage).contains(query)
+            when (searchScope) {
+                1 -> matchesChat()
+                2 -> matchesMessage()
+                else -> matchesChat() || matchesMessage()
+            }
+        }
     }
     val sidePadding = if (showSearch) 14.dp else 8.dp
     // Only one row is pulled aside at a time. Pulling another one, scrolling and changing the list close it.
-    var swipedAddress by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(showArchived, showTrash, isSelectingConversations) { swipedAddress = null }
+    var swipedKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(showArchived, showTrash, isSelectingConversations) { swipedKey = null }
 
     Column(modifier = modifier) {
         if (showSearch && !showArchived && !showTrash) {
@@ -1748,7 +1761,7 @@ private fun InboxScreen(
                 ) {
         val listState = rememberLazyListState()
         LaunchedEffect(listState) {
-            snapshotFlow { listState.isScrollInProgress }.collect { isScrolling -> if (isScrolling) swipedAddress = null }
+            snapshotFlow { listState.isScrollInProgress }.collect { isScrolling -> if (isScrolling) swipedKey = null }
         }
         LazyColumn(
             modifier = Modifier
@@ -1863,21 +1876,21 @@ private fun InboxScreen(
                 }
                 else -> itemsIndexed(
                     items = filteredConversations,
-                    key = { _, conversation -> "conversation-${conversation.address}" },
+                    key = { _, conversation -> "conversation-${conversation.key}" },
                 ) { index, conversation ->
                     Column(modifier = Modifier) {
                         val address = conversation.address
-                        val isSwiped = swipedAddress == address
+                        val isSwiped = swipedKey == conversation.key
                         SwipeRow(
                             isOpen = isSwiped,
                             onOpenChange = { isOpen ->
-                                if (isOpen) swipedAddress = address else if (swipedAddress == address) swipedAddress = null
+                                if (isOpen) swipedKey = conversation.key else if (swipedKey == conversation.key) swipedKey = null
                             },
                             enabled = !isSelectingConversations,
                             leftBar = if (showTrash) null else {
                                 {
                                     DeleteBar(address, isSwiped) {
-                                        swipedAddress = null
+                                        swipedKey = null
                                         onMoveToTrash(address)
                                     }
                                 }
@@ -1886,7 +1899,7 @@ private fun InboxScreen(
                                 showArchived || showTrash -> {
                                     {
                                         ActionBar(AppIcons.Undo, "بازگردانی به صندوق پیام‌ها") {
-                                            swipedAddress = null
+                                            swipedKey = null
                                             if (showTrash) onRestoreConversation(address) else onArchiveConversation(address, false)
                                         }
                                     }
@@ -1894,7 +1907,7 @@ private fun InboxScreen(
                                 isCallable(address) -> {
                                     {
                                         ActionBar(Icons.Filled.Call, "تماس") {
-                                            swipedAddress = null
+                                            swipedKey = null
                                             context.dial(address)
                                         }
                                     }
@@ -1906,7 +1919,7 @@ private fun InboxScreen(
                                 conversation = conversation,
                                 isArchived = showArchived,
                                 isTrash = showTrash,
-                                isSelected = address in selectedConversationAddresses,
+                                isSelected = conversation.key in selectedConversationKeys,
                                 isSelecting = isSelectingConversations,
                                 sidePadding = sidePadding,
                                 onBeginSelection = { onBeginSelection(address) },
@@ -1915,7 +1928,7 @@ private fun InboxScreen(
                                 onRestore = { onRestoreConversation(address) },
                                 onRequestDelete = { onRequestConversationDelete(address) },
                                 onRequestPermanentDelete = { onRequestPermanentDelete(address) },
-                                onClick = { if (isSwiped) swipedAddress = null else onOpen(address) },
+                                onClick = { if (isSwiped) swipedKey = null else onOpen(address) },
                             )
                         }
                         if (index < filteredConversations.lastIndex) {
@@ -2066,7 +2079,7 @@ private fun ConversationCard(
     onRequestPermanentDelete: () -> Unit,
     onClick: () -> Unit,
 ) {
-    var menuExpanded by remember(conversation.address) { mutableStateOf(false) }
+    var menuExpanded by remember(conversation.key) { mutableStateOf(false) }
     val originalViewConfiguration = LocalViewConfiguration.current
     val threeSecondViewConfiguration = remember(originalViewConfiguration) {
         object : ViewConfiguration by originalViewConfiguration {
@@ -2282,15 +2295,14 @@ internal fun normalizePhoneNumber(raw: String): String? {
         when {
             digit in 0..9 -> normalized.append(('0'.code + digit).toChar())
             character == '+' && normalized.isEmpty() -> normalized.append('+')
-            character.isWhitespace() || character in "-()." -> Unit
+            // Numbers copied from other apps can have special dashes in them and invisible direction marks around them.
+            character.isWhitespace() || character in "()./" ||
+                character.category == CharCategory.DASH_PUNCTUATION || character.category == CharCategory.FORMAT -> Unit
             else -> return null
         }
     }
     return normalized.toString().takeIf { it.count(Char::isDigit) in 4..20 }
 }
-
-private fun recipientNumberKey(number: String): String =
-    normalizePhoneNumber(number)?.filter(Char::isDigit) ?: number.filter(Char::isDigit)
 
 private fun loadRecipientContacts(context: android.content.Context): List<RecipientContact> {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
@@ -2449,7 +2461,7 @@ private fun RecipientPickerScreen(
     }
 
     val selectedRecipientKeys = remember(selectedRecipients) {
-        selectedRecipients.mapTo(mutableSetOf()) { recipientNumberKey(it.number) }
+        selectedRecipients.mapTo(mutableSetOf()) { conversationKey(it.number) }
     }
     val visibleContacts = remember(contacts, selectedTab, query) {
         contacts.filter { contact ->
@@ -2481,7 +2493,7 @@ private fun RecipientPickerScreen(
                         items(visibleContacts, key = { it.rowId }) { contact ->
                             RecipientContactRow(
                                 contact = contact,
-                                selected = recipientNumberKey(contact.number) in selectedRecipientKeys,
+                                selected = conversationKey(contact.number) in selectedRecipientKeys,
                                 onClick = { onToggleRecipient(contact) },
                             )
                         }
