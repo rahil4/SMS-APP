@@ -68,9 +68,14 @@ internal data class Conversation(
     val messageId: Long,
     val unreadCount: Int = 0,
     val isPinned: Boolean = false,
+    val draft: String? = null,
 ) {
     /** Tells conversations apart. The address can change to another way to write the same number. */
     val key: String = conversationKey(address)
+
+    /** The phone numbers messages from 1. Until the first one is sent, a conversation has only a draft and the number 0. */
+    val hasMessages: Boolean
+        get() = messageId > 0
 }
 
 internal data class ConversationFlags(
@@ -166,6 +171,13 @@ internal object SmsRepository {
             }
             if (cursor.getInt(3) == Telephony.Sms.MESSAGE_TYPE_INBOX && cursor.getInt(4) == 0) {
                 unreadCounts[key] = (unreadCounts[key] ?: 0) + 1
+            }
+        }
+        Drafts.all(context, inTrash = includeDeleted).forEach { (key, draft) ->
+            // Outside the trash a draft counts like a message that comes now.
+            if (key !in conversations && (includeDeleted || isInFolder(draft.address, Long.MAX_VALUE, Long.MAX_VALUE))) {
+                conversations[key] =
+                    Conversation(draft.address, displayName = null, lastMessage = "", draft.changedAt, messageId = 0, isPinned = key in pinned)
             }
         }
         val texts = messageTexts(context, conversations.values.map { it.messageId })
@@ -275,6 +287,9 @@ internal object SmsRepository {
                 context.contentResolver.delete(Telephony.Sms.CONTENT_URI, entry.condition, arrayOf(entry.address))
             }.onSuccess {
                 changeTrash(context) { it - entry }
+                // Later deletes of the conversation keep its draft.
+                val key = conversationKey(entry.address)
+                if (trashEntries(context).none { conversationKey(it.address) == key }) Drafts.remove(context, key, inTrash = true)
                 unarchiveIfGone(context, entry.address)
             }
         }
@@ -285,7 +300,7 @@ internal object SmsRepository {
         return (earliest + TRASH_RETENTION_MILLIS - System.currentTimeMillis()).coerceAtLeast(0L)
     }
 
-    /** Moves the messages that the conversations have now to the trash. The result is for [undoMoveToTrash]. */
+    /** Moves the messages and the drafts that the conversations have now to the trash. The result is for [undoMoveToTrash]. */
     fun moveToTrash(context: Context, addresses: Set<String>): Set<TrashEntry> {
         val keys = addresses.mapTo(mutableSetOf(), ::conversationKey)
         val archived = archivedConversations(context)
@@ -302,8 +317,13 @@ internal object SmsRepository {
         if (UNKNOWN_SENDER in keys) {
             entries[UNKNOWN_SENDER] = TrashEntry(UNKNOWN_SENDER, deletedAt, fromArchive = UNKNOWN_SENDER in archived)
         }
+        // A conversation that has only a draft is in the trash for the same time, with an entry that covers no message.
+        (keys.intersect(Drafts.all(context, inTrash = false).keys) - entries.keys.map(::conversationKey).toSet()).forEach { key ->
+            entries[key] = TrashEntry(key, deletedAt, lastId = 0, lastDate = 0, fromArchive = key in archived)
+        }
         val moved = entries.values.toSet()
         changeTrash(context) { it + moved }
+        Drafts.transfer(context, keys, toTrash = true)
         // The conversation is over, so what comes later starts in the inbox.
         moved.filter { it.fromArchive }.forEach { setConversationArchived(context, it.address, archived = false) }
         return moved
@@ -311,18 +331,24 @@ internal object SmsRepository {
 
     fun undoMoveToTrash(context: Context, moved: Set<TrashEntry>) {
         changeTrash(context) { it - moved }
+        Drafts.transfer(context, moved.map { it.address }, toTrash = false)
         moved.filter { it.fromArchive }.forEach { setConversationArchived(context, it.address, archived = true) }
     }
 
-    fun restoreFromTrash(context: Context, address: String) = removeTrashEntries(context, address)
+    fun restoreFromTrash(context: Context, address: String) {
+        removeTrashEntries(context, address)
+        Drafts.transfer(context, setOf(address), toTrash = false)
+    }
 
-    /** Deletes what the trash holds of the conversation. Later messages stay. */
+    /** Deletes what the trash holds of the conversation, and counts the messages and the draft. Later messages stay. */
     fun deleteConversationPermanently(context: Context, address: String): Int {
         val trashed = messagesOf(context, address, inTrash = true)
-        val deletedCount = context.contentResolver.delete(Telephony.Sms.CONTENT_URI, trashed.condition, trashed.arguments)
+        val deletedMessages = context.contentResolver.delete(Telephony.Sms.CONTENT_URI, trashed.condition, trashed.arguments)
+        val deletedDrafts = if (Drafts.get(context, address, inTrash = true) == null) 0 else 1
+        Drafts.remove(context, address, inTrash = true)
         removeTrashEntries(context, address)
         unarchiveIfGone(context, address)
-        return deletedCount
+        return deletedMessages + deletedDrafts
     }
 
     private fun removeTrashEntries(context: Context, address: String) {
@@ -331,7 +357,9 @@ internal object SmsRepository {
     }
 
     private fun unarchiveIfGone(context: Context, address: String) {
-        if (messageCount(context, address) == 0) setConversationArchived(context, address, archived = false)
+        if (messageCount(context, address) == 0 && Drafts.get(context, address) == null) {
+            setConversationArchived(context, address, archived = false)
+        }
     }
 
     fun setConversationArchived(context: Context, address: String, archived: Boolean) {

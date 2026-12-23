@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,9 +82,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
@@ -195,13 +198,14 @@ internal fun ContactInitials(initials: String, size: Dp) {
     }
 }
 
-/** [items] is null until the conversation has loaded. */
+/** [items] is null until the conversation has loaded. What is typed is the draft of [draftAddress]. */
 @Composable
 internal fun ThreadScreen(
     address: String?,
+    draftAddress: String,
+    isInTrash: Boolean,
     contactName: String?,
     contactColor: Color,
-    draftId: Int,
     items: List<SmsItem>?,
     loadError: String?,
     simCards: List<SimCard>,
@@ -215,10 +219,10 @@ internal fun ThreadScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    // A notification can open the same conversation under another way to write its number. What was typed stays.
-    val conversation = address?.let(::conversationKey)
-    var message by rememberSaveable(conversation, draftId) { mutableStateOf("") }
-    var chosenSubscriptionId by rememberSaveable(conversation, draftId) { mutableStateOf<Int?>(null) }
+    // Every letter is stored right away, so the text is there again in whatever way this screen was left.
+    fun draft() = Drafts.get(context, draftAddress, isInTrash)
+    val message = draft()?.text.orEmpty()
+    var chosenSubscriptionId by rememberSaveable(conversationKey(draftAddress)) { mutableStateOf(draft()?.subscriptionId) }
     val messages = items.orEmpty()
     val sim = remember(simCards, chosenSubscriptionId, messages) { sendingSim(simCards, chosenSubscriptionId, messages) }
 
@@ -291,13 +295,14 @@ internal fun ThreadScreen(
             }
             Composer(
                 message = message,
-                onMessageChange = { message = it },
+                onMessageChange = { Drafts.set(context, draftAddress, it, chosenSubscriptionId, isInTrash) },
                 recipientName = if (address != null) contactName else selectedRecipients.singleOrNull()?.name,
                 sim = sim,
                 canChangeSim = simCards.size > 1,
                 onChangeSim = {
                     val next = simCards[(simCards.indexOf(sim) + 1) % simCards.size]
                     chosenSubscriptionId = next.subscriptionId
+                    Drafts.set(context, draftAddress, draft()?.text.orEmpty(), next.subscriptionId, isInTrash)
                     Toast.makeText(context, "ارسال با ${describeSim(next)}", Toast.LENGTH_SHORT).show()
                 },
                 canSend = message.isNotBlank() && (address != null || selectedRecipients.isNotEmpty()),
@@ -307,8 +312,9 @@ internal fun ThreadScreen(
                     } else {
                         selectedRecipients.map { it.number.trim() }.filter(String::isNotBlank).distinct()
                     }
-                    onSend(targets, message.trim(), sim?.subscriptionId)
-                    message = ""
+                    // Once it is sent the draft is gone, so a second tap that follows at once has nothing to send.
+                    val body = draft()?.text.orEmpty().trim()
+                    if (body.isNotEmpty()) onSend(targets, body, sim?.subscriptionId)
                 },
             )
         }
@@ -554,14 +560,22 @@ private fun Composer(
     }
     val firstName = recipientName?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() && normalizePhoneNumber(it) == null }
     val textStyle = MessageTextStyle.copy(textDirection = TextDirection.ContentOrRtl)
+    // The cursor starts at the end, where a draft goes on. The text also changes without being typed: once it is sent, it is gone.
+    var typed by remember { mutableStateOf(TextFieldValue(message, TextRange(message.length))) }
+    val field = if (typed.text == message) typed else TextFieldValue(message, TextRange(message.length))
+    SideEffect { typed = field }
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 2.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Column(Modifier.weight(1f)) {
             BasicTextField(
-                value = message,
-                onValueChange = onMessageChange,
+                value = field,
+                onValueChange = { next ->
+                    val isNewText = next.text != typed.text
+                    typed = next
+                    if (isNewText) onMessageChange(next.text)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = textStyle,
                 cursorBrush = SolidColor(Color.White),
