@@ -65,6 +65,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -416,6 +417,8 @@ private fun SmsApp(
             val context = LocalContext.current
             val keyboardController = LocalSoftwareKeyboardController.current
             var selectedAddress by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
+            // The messages from before a delete are in the trash, later ones are not. The open conversation shows one of the two.
+            var isThreadInTrash by rememberSaveable(initialAddress) { mutableStateOf(false) }
             var composingNew by rememberSaveable { mutableStateOf(false) }
             var showRecipientPicker by rememberSaveable { mutableStateOf(false) }
             var recipientPickerTab by rememberSaveable { mutableIntStateOf(1) }
@@ -458,11 +461,15 @@ private fun SmsApp(
             var showTrash by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
             var showPermanentDeleteDialog by remember { mutableStateOf(false) }
-            var undoableDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
+            // How often conversations were taken out of the list, and how many of those times are stored. A list that was read
+            // in between can still have them, so it is not shown. The next one follows as soon as everything is stored.
+            var removals by remember { mutableIntStateOf(0) }
+            var storedRemovals by remember { mutableIntStateOf(0) }
+            var undoableDelete by remember { mutableStateOf<Set<TrashEntry>>(emptySet()) }
             var deleteToast by remember { mutableStateOf<Toast?>(null) }
             var pendingConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
             var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
-            var selectedConversationAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var selectedConversationAddresses by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
             var conversationGroups by remember { mutableStateOf(ConversationGroupsRepository.loadGroups(context)) }
             var showCreateGroupDialog by remember { mutableStateOf(false) }
             var showAssignGroupDialog by remember { mutableStateOf(false) }
@@ -538,14 +545,20 @@ private fun SmsApp(
                 onRefresh()
             }
 
-            /** Reading the list again takes a moment, so conversations that leave its folder disappear right away. */
-            fun removeFromList(addresses: Set<String>) {
+            /** Storing the change and reading the list again takes a moment, so conversations that leave its folder disappear right away. */
+            fun removeFromList(addresses: Set<String>, store: suspend () -> Unit = {}) {
                 conversations = conversations.filterNot { it.address in addresses }
-                onRefresh()
+                removals++
+                scope.launch {
+                    store()
+                    storedRemovals++
+                    onRefresh()
+                }
             }
 
             fun closeThread() {
                 selectedAddress = null
+                isThreadInTrash = false
                 composingNew = false
                 selectedRecipients = emptyList()
                 onClearPickedContact()
@@ -562,17 +575,23 @@ private fun SmsApp(
             }
 
             fun moveConversationsToTrash(addresses: Set<String>) {
-                addresses.forEach { SmsRepository.setConversationDeleted(context, it, deleted = true) }
-                if (selectedAddress in addresses) closeThread()
-                TrashCleanupScheduler.schedule(context)
-                deleteToast = Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG)
-                    .also(Toast::show)
-                undoableDelete = addresses
-                removeFromList(addresses)
+                removeFromList(addresses) {
+                    try {
+                        undoableDelete = withContext(Dispatchers.IO) { SmsRepository.moveToTrash(context, addresses) }
+                        if (selectedAddress in addresses) closeThread()
+                        TrashCleanupScheduler.schedule(context)
+                        deleteToast = Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG)
+                            .also(Toast::show)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "حذف گفتگو ناموفق بود.", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
 
             fun undoDelete() {
-                undoableDelete.forEach { SmsRepository.setConversationDeleted(context, it, deleted = false) }
+                SmsRepository.undoMoveToTrash(context, undoableDelete)
                 undoableDelete = emptySet()
                 TrashCleanupScheduler.schedule(context)
                 deleteToast?.cancel()
@@ -584,12 +603,13 @@ private fun SmsApp(
 
             fun restoreConversationsToMain(addresses: Set<String>) {
                 addresses.forEach {
-                    SmsRepository.setConversationDeleted(context, it, deleted = false)
+                    SmsRepository.restoreFromTrash(context, it)
                     SmsRepository.setConversationArchived(context, it, archived = false)
                 }
+                if (selectedAddress in addresses) isThreadInTrash = false
                 TrashCleanupScheduler.schedule(context)
                 Toast.makeText(context, "${addresses.size} گفتگو به بخش اصلی بازگردانده شد.", Toast.LENGTH_SHORT).show()
-                undoableDelete -= addresses
+                undoableDelete = undoableDelete.filterNotTo(mutableSetOf()) { it.address in addresses }
                 removeFromList(addresses)
             }
 
@@ -607,7 +627,7 @@ private fun SmsApp(
 
             fun permanentlyDeleteConversations(addresses: Set<String>) {
                 if (selectedAddress in addresses) closeThread()
-                undoableDelete -= addresses
+                undoableDelete = undoableDelete.filterNotTo(mutableSetOf()) { it.address in addresses }
                 scope.launch {
                     try {
                         val count = withContext(Dispatchers.IO) {
@@ -860,7 +880,7 @@ private fun SmsApp(
                 }
             }
 
-            LaunchedEffect(refreshToken, messagesToken, selectedAddress, isDefaultSmsApp, showArchived, showTrash) {
+            LaunchedEffect(refreshToken, messagesToken, selectedAddress, isThreadInTrash, isDefaultSmsApp, showArchived, showTrash) {
                 if (!isDefaultSmsApp) {
                     conversations = emptyList()
                     thread = emptyList()
@@ -868,9 +888,10 @@ private fun SmsApp(
                 } else {
                     loadError = null
                     try {
-                        val data = withContext(Dispatchers.IO) {
+                        val stored = storedRemovals
+                        val (list, messages) = withContext(Dispatchers.IO) {
                             if (selectedAddress != null) {
-                                null to SmsRepository.loadThread(context, selectedAddress!!)
+                                null to SmsRepository.loadThread(context, selectedAddress!!, isThreadInTrash)
                             } else {
                                 SmsRepository.loadConversations(
                                     context,
@@ -879,7 +900,7 @@ private fun SmsApp(
                                 ) to emptyList()
                             }
                         }
-                        if (selectedAddress != null) thread = data.second else conversations = data.first.orEmpty()
+                        if (list == null) thread = messages else if (stored == removals) conversations = list
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: SecurityException) {
@@ -995,7 +1016,11 @@ private fun SmsApp(
                                     fontWeight = FontWeight.SemiBold,
                                     style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
-                                isSelectingConversations -> Text("${selectedConversationAddresses.size} گفتگو انتخاب شد", fontWeight = FontWeight.SemiBold)
+                                isSelectingConversations -> Text(
+                                    "${selectedConversationAddresses.size} گفتگو",
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = androidx.compose.material3.LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                )
                                 showArchived && selectedAddress == null -> Text("بایگانی", fontWeight = FontWeight.Bold)
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
@@ -1018,7 +1043,7 @@ private fun SmsApp(
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
                             } else if (showSettings || showArchived || showTrash) {
-                                TextButton(onClick = ::handleAppBack) { Text("بازگشت") }
+                                TopBarButton("بازگشت", onClick = ::handleAppBack)
                             }
                         },
                         actions = {
@@ -1034,18 +1059,12 @@ private fun SmsApp(
                                 }
                             } else if (isSelectingConversations) {
                                 val canAct = selectedConversationAddresses.isNotEmpty()
-                                TextButton(
-                                    enabled = canAct,
-                                    onClick = { requestGroupAssignment(selectedConversationAddresses) },
-                                ) { Text("گروه") }
+                                TopBarButton("گروه", enabled = canAct) { requestGroupAssignment(selectedConversationAddresses) }
                                 if (showTrash) {
-                                    TextButton(
-                                        enabled = canAct,
-                                        onClick = {
-                                            restoreConversationsToMain(selectedConversationAddresses)
-                                            clearConversationSelection()
-                                        },
-                                    ) { Text("بازیابی") }
+                                    TopBarButton("بازیابی", enabled = canAct) {
+                                        restoreConversationsToMain(selectedConversationAddresses)
+                                        clearConversationSelection()
+                                    }
                                     IconButton(
                                         enabled = canAct,
                                         onClick = {
@@ -1056,13 +1075,10 @@ private fun SmsApp(
                                         TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
                                     }
                                 } else {
-                                    TextButton(
-                                        enabled = canAct,
-                                        onClick = {
-                                            archiveConversations(selectedConversationAddresses, archived = !showArchived)
-                                            clearConversationSelection()
-                                        },
-                                    ) { Text(if (showArchived) "بازگردانی" else "بایگانی") }
+                                    TopBarButton(if (showArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
+                                        archiveConversations(selectedConversationAddresses, archived = !showArchived)
+                                        clearConversationSelection()
+                                    }
                                     IconButton(
                                         enabled = canAct,
                                         onClick = {
@@ -1074,9 +1090,7 @@ private fun SmsApp(
                                     }
                                 }
                             } else if (selectedMessageIds.isNotEmpty()) {
-                                TextButton(onClick = ::copySelectedMessages) {
-                                    Text("کپی", color = Color.White)
-                                }
+                                TopBarButton("کپی", onClick = ::copySelectedMessages)
                                 IconButton(onClick = { showDeleteSelectionDialog = true }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "حذف پیام‌های انتخاب‌شده")
                                 }
@@ -1240,6 +1254,8 @@ private fun SmsApp(
                                 }
                             },
                             onSend = { addresses, body, subscriptionId ->
+                                // The new message belongs in the inbox, and the conversation it continues returns with it.
+                                if (isThreadInTrash) restoreConversationsToMain(addresses.toSet())
                                 onSendMessage(addresses, body, subscriptionId)
                                 if (selectedAddress == null && addresses.size == 1) {
                                     selectedAddress = addresses.first()
@@ -1258,10 +1274,8 @@ private fun SmsApp(
                     else -> {
                         // Results of a finished search, without those that have moved to another folder since.
                         val searchResults = remember(messageSearchConversations, refreshToken, showArchived, showTrash) {
-                            messageSearchConversations.filter { result ->
-                                val flags = SmsRepository.conversationFlags(context, result.address)
-                                flags.isTrashed == showTrash && (showTrash || flags.isArchived == showArchived)
-                            }
+                            val isInFolder = SmsRepository.folderFilter(context, showArchived, showTrash)
+                            messageSearchConversations.filter { isInFolder(it.address, it.messageId, it.date) }
                         }
                         InboxScreen(
                             isDefaultSmsApp = isDefaultSmsApp,
@@ -1316,6 +1330,7 @@ private fun SmsApp(
                                     selectedMessageIds = emptySet()
                                     closeSearch()
                                     selectedAddress = address
+                                    isThreadInTrash = showTrash
                                 }
                             },
                             modifier = Modifier.fillMaxSize().padding(padding),
@@ -1332,6 +1347,7 @@ private fun SmsApp(
                     color = headerColor,
                     isMuted = isThreadMuted,
                     flags = flags,
+                    isInTrash = isThreadInTrash,
                     onCollapse = { showContactDetails = false },
                     onToggleMute = {
                         isThreadMuted = !isThreadMuted
@@ -1356,7 +1372,7 @@ private fun SmsApp(
                     onRefresh = ::requestRefresh,
                     onDelete = {
                         pendingConversationAddresses = setOf(detailsAddress)
-                        if (flags.isTrashed) showPermanentDeleteDialog = true else showConversationDeleteDialog = true
+                        if (isThreadInTrash) showPermanentDeleteDialog = true else showConversationDeleteDialog = true
                     },
                     onRestore = { restoreConversation(detailsAddress) },
                     onChangeColor = { showContactColorDialog = true },
@@ -1509,7 +1525,7 @@ private fun SmsApp(
                         pendingConversationAddresses = emptySet()
                     },
                     title = { Text("حذف دائمی ${pendingConversationAddresses.size} گفتگو؟") },
-                    text = { Text("این گفتگو و پیامک‌های آن برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند.") },
+                    text = { Text("فقط پیامک‌هایی که در سطل بازیافت هستند برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند.") },
                     confirmButton = {
                         TextButton(onClick = {
                             showPermanentDeleteDialog = false
@@ -1625,6 +1641,12 @@ private fun SearchTopBar(
             }
         }
     }
+}
+
+/** A text button takes the app's blue by default, which cannot be seen on the bar. */
+@Composable
+private fun TopBarButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(text) }
 }
 
 @Composable
@@ -2065,7 +2087,8 @@ private fun ConversationCard(
                         onClick = onClick,
                         onLongClick = { if (!isSelecting) menuExpanded = true },
                     )
-                    .padding(horizontal = 12.dp + sidePadding, vertical = 14.dp),
+                    // With the divider, 94dp from one row to the next, as in Textra.
+                    .padding(horizontal = 12.dp + sidePadding, vertical = 22.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
