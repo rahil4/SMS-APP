@@ -1,20 +1,13 @@
 package com.example.smsapp
 
-import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import android.widget.Toast
-import androidx.core.content.ContextCompat
+import kotlin.concurrent.thread
 
 internal class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -45,47 +38,15 @@ internal class SmsReceiver : BroadcastReceiver() {
         }.onFailure {
             Toast.makeText(context, "ذخیرهٔ پیام دریافتی ناموفق بود.", Toast.LENGTH_SHORT).show()
         }
-        if (!ContactPreferences.isMuted(context, address)) showNotification(context, address, body)
-    }
-
-    private fun showNotification(context: Context, address: String, body: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) return
-
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "پیامک‌های دریافتی", NotificationManager.IMPORTANCE_DEFAULT),
-            )
+        if (ContactPreferences.isMuted(context, address)) return
+        val broadcast = goAsync()
+        thread {
+            try {
+                MessageNotifications.show(context, address, body)
+            } finally {
+                broadcast.finish()
+            }
         }
-        val openApp = Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_ADDRESS, address)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        // A conversation has one notification, with its newest message.
-        val notificationId = conversationKey(address).hashCode()
-        val pendingIntent = PendingIntent.getActivity(
-            context, notificationId, openApp,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(context)
-        }.setSmallIcon(android.R.drawable.sym_action_chat)
-            .setContentTitle(address)
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
-        manager.notify(notificationId, notification)
-    }
-
-    private companion object {
-        const val CHANNEL_ID = "incoming_sms"
     }
 }
 

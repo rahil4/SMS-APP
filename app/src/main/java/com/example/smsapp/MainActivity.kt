@@ -139,6 +139,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -157,6 +158,7 @@ class MainActivity : ComponentActivity() {
     private var pickedContact by mutableStateOf<Pair<String, String?>?>(null)
     private var pendingSms by mutableStateOf<OutgoingSms?>(null)
     private var pendingInstallerFile: File? = null
+    private var shownConversation: String? = null
 
     private val messagesObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -214,6 +216,7 @@ class MainActivity : ComponentActivity() {
                 onSetPickedContact = { pickedContact = it },
                 onClearPickedContact = { pickedContact = null },
                 onSendMessage = ::sendMessage,
+                onConversationShown = ::onConversationShown,
                 onInstallDownloadedUpdate = ::installDownloadedUpdate,
                 onRefresh = { refreshToken++ },
             )
@@ -234,6 +237,7 @@ class MainActivity : ComponentActivity() {
         // Throws until reading SMS is allowed; this runs again when the permission dialog closes.
         runCatching { contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, messagesObserver) }
         refreshToken++
+        MessageNotifications.setOpenConversation(this, shownConversation)
         val pendingFile = pendingInstallerFile
         if (pendingFile != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
             pendingInstallerFile = null
@@ -244,7 +248,14 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         // Loading a conversation marks it as read, so new messages must not reload it while it is out of sight.
         contentResolver.unregisterContentObserver(messagesObserver)
+        MessageNotifications.setOpenConversation(this, null)
         super.onPause()
+    }
+
+    /** A conversation can still be loading when the user leaves it. Only the screen in front may take it as read. */
+    private fun onConversationShown(address: String?) {
+        shownConversation = address
+        if (lifecycle.currentState == Lifecycle.State.RESUMED) MessageNotifications.setOpenConversation(this, address)
     }
 
     private fun updateDefaultRole() {
@@ -409,6 +420,7 @@ private fun SmsApp(
     onSetPickedContact: (Pair<String, String?>) -> Unit,
     onClearPickedContact: () -> Unit,
     onSendMessage: (addresses: List<String>, body: String, subscriptionId: Int?) -> Unit,
+    onConversationShown: (address: String?) -> Unit,
     onInstallDownloadedUpdate: (File) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -582,7 +594,11 @@ private fun SmsApp(
             fun moveConversationsToTrash(addresses: Set<String>) {
                 removeFromList(addresses) {
                     try {
-                        undoableDelete = withContext(Dispatchers.IO) { SmsRepository.moveToTrash(context, addresses) }
+                        undoableDelete = withContext(Dispatchers.IO) {
+                            // First, because a message that comes after the delete is not deleted, and its notification has to stay.
+                            addresses.forEach { MessageNotifications.cancel(context, it) }
+                            SmsRepository.moveToTrash(context, addresses)
+                        }
                         if (isOpen(addresses)) closeThread()
                         TrashCleanupScheduler.schedule(context)
                         deleteToast = Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG)
@@ -882,7 +898,7 @@ private fun SmsApp(
                     chosenName != null -> chosenName
                     address == null -> pickedContact?.second
                     hasContactsPermission -> withContext(Dispatchers.IO) {
-                        runCatching { SmsRepository.lookupContactName(context, address) }.getOrNull()
+                        runCatching { SmsRepository.contactName(context, address) }.getOrNull()
                     }
                     else -> null
                 }
@@ -922,6 +938,10 @@ private fun SmsApp(
             }
 
             val isThreadOpen = !showRecipientPicker && !showSettings && (selectedAddress != null || composingNew)
+
+            // The messages on the screen are read. Those in the trash are older than any notification, so they do not count.
+            val readAddress = selectedAddress.takeIf { thread != null && isThreadOpen && !showContactDetails && !isThreadInTrash }
+            LaunchedEffect(readAddress) { onConversationShown(readAddress) }
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
