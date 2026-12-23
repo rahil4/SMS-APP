@@ -32,20 +32,18 @@ internal object ContactPreferences {
 
     /** The chosen colour, or a stable one derived from the number until the user picks. */
     fun color(context: Context, address: String): Color {
-        val key = contactKey(address)
-        val chosen = preferences(context).getInt(COLOR_KEY_PREFIX + key, 0)
-        return if (chosen != 0) Color(chosen) else palette[Math.floorMod(key.hashCode(), palette.size)].color
+        val chosen = keys(address).map { preferences(context).getInt(COLOR_KEY_PREFIX + it, 0) }.firstOrNull { it != 0 }
+        return if (chosen != null) Color(chosen) else palette[Math.floorMod(oldContactKey(address).hashCode(), palette.size)].color
     }
 
     fun setColor(context: Context, address: String, color: Color) {
         preferences(context).edit().putInt(COLOR_KEY_PREFIX + contactKey(address), color.toArgb()).apply()
     }
 
-    fun isMuted(context: Context, address: String): Boolean = contactKey(address) in mutedContacts(context)
+    fun isMuted(context: Context, address: String): Boolean = keys(address).any { it in mutedContacts(context) }
 
     fun setMuted(context: Context, address: String, muted: Boolean) {
-        val key = contactKey(address)
-        val contacts = if (muted) mutedContacts(context) + key else mutedContacts(context) - key
+        val contacts = if (muted) mutedContacts(context) + contactKey(address) else mutedContacts(context) - keys(address)
         preferences(context).edit().putStringSet(MUTED_CONTACTS_KEY, contacts).apply()
     }
 
@@ -55,8 +53,13 @@ internal object ContactPreferences {
     private fun preferences(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    /** One person can appear as 0912… and +98912…; the last ten digits are the same in both. */
-    private fun contactKey(address: String): String =
+    /** A contact has one choice, however the number is written. */
+    private fun contactKey(address: String): String = conversationKey(address).removePrefix("0").lowercase(Locale.ROOT)
+
+    /** Up to version 0.1.52 this was the key. For most numbers, such as 0912 345 6789, it is the same. */
+    private fun oldContactKey(address: String): String =
         normalizePhoneNumber(address)?.filter(Char::isDigit)?.takeLast(10)
             ?: address.trim().lowercase(Locale.ROOT)
+
+    private fun keys(address: String): Set<String> = setOf(contactKey(address), oldContactKey(address))
 }

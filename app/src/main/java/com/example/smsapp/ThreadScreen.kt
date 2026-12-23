@@ -215,8 +215,10 @@ internal fun ThreadScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var message by rememberSaveable(address, draftId) { mutableStateOf("") }
-    var chosenSubscriptionId by rememberSaveable(address, draftId) { mutableStateOf<Int?>(null) }
+    // A notification can open the same conversation under another way to write its number. What was typed stays.
+    val conversation = address?.let(::conversationKey)
+    var message by rememberSaveable(conversation, draftId) { mutableStateOf("") }
+    var chosenSubscriptionId by rememberSaveable(conversation, draftId) { mutableStateOf<Int?>(null) }
     val messages = items.orEmpty()
     val sim = remember(simCards, chosenSubscriptionId, messages) { sendingSim(simCards, chosenSubscriptionId, messages) }
 

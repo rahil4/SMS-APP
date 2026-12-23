@@ -22,7 +22,7 @@ internal class SmsReceiver : BroadcastReceiver() {
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (messages.isNullOrEmpty()) return
 
-        val address = messages.first().originatingAddress ?: "شمارهٔ ناشناس"
+        val address = messages.first().originatingAddress ?: UNKNOWN_SENDER
         val body = messages.joinToString(separator = "") { it.messageBody.orEmpty() }
         val timestamp = messages.first().timestampMillis
         val values = ContentValues().apply {
@@ -63,8 +63,10 @@ internal class SmsReceiver : BroadcastReceiver() {
         val openApp = Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_ADDRESS, address)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // A conversation has one notification, with its newest message.
+        val notificationId = conversationKey(address).hashCode()
         val pendingIntent = PendingIntent.getActivity(
-            context, address.hashCode(), openApp,
+            context, notificationId, openApp,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -79,7 +81,7 @@ internal class SmsReceiver : BroadcastReceiver() {
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .build()
-        manager.notify(address.hashCode(), notification)
+        manager.notify(notificationId, notification)
     }
 
     private companion object {
