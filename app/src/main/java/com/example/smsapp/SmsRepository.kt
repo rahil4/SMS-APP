@@ -475,7 +475,12 @@ internal object SmsRepository {
         }
     }
 
-    fun lookupContactName(context: Context, number: String): String? {
+    /** The name in the contacts, the same one as in the list. */
+    fun contactName(context: Context, address: String): String? =
+        // Android's own search is faster, but it misses some numbers, such as those of companies with fewer digits than it compares.
+        lookupContactName(context, address) ?: contactNames(context)(address)
+
+    private fun lookupContactName(context: Context, number: String): String? {
         if (number.isBlank() || number == UNKNOWN_SENDER ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
         ) return null
