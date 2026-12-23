@@ -68,6 +68,7 @@ internal data class Conversation(
     val messageId: Long,
     val unreadCount: Int = 0,
     val isPinned: Boolean = false,
+    val isArchived: Boolean = false,
     val draft: String? = null,
 ) {
     /** Tells conversations apart. The address can change to another way to write the same number. */
@@ -144,14 +145,12 @@ internal object SmsRepository {
         Telephony.Sms.READ,
     )
 
-    fun loadConversations(
-        context: Context,
-        includeArchived: Boolean = false,
-        includeDeleted: Boolean = false,
-    ): List<Conversation> {
+    /** The conversations in the trash, or all others with the archived ones among them. */
+    fun loadConversations(context: Context, inTrash: Boolean): List<Conversation> {
         purgeExpiredConversations(context)
-        val isInFolder = folderFilter(context, includeArchived, includeDeleted)
+        val isListed = trashFilter(context, inTrash)
         val pinned = storedConversations(context, PINNED_CONVERSATIONS_KEY)
+        val archived = if (inTrash) emptySet() else archivedConversations(context)
         val unreadCounts = mutableMapOf<String, Int>()
         val conversations = LinkedHashMap<String, Conversation>()
         // This goes through every message on the phone, so the texts follow later, only for the messages that the list shows.
@@ -160,7 +159,7 @@ internal object SmsRepository {
             val messageId = cursor.getLong(0)
             val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: UNKNOWN_SENDER
             val date = cursor.getLong(2)
-            if (!isInFolder(address, messageId, date)) return@readMessages
+            if (!isListed(address, messageId, date)) return@readMessages
             val key = conversationKey(address)
             val conversation = conversations.getOrPut(key) {
                 Conversation(address, displayName = null, lastMessage = "", date, messageId, isPinned = key in pinned)
@@ -173,9 +172,8 @@ internal object SmsRepository {
                 unreadCounts[key] = (unreadCounts[key] ?: 0) + 1
             }
         }
-        Drafts.all(context, inTrash = includeDeleted).forEach { (key, draft) ->
-            // Outside the trash a draft counts like a message that comes now.
-            if (key !in conversations && (includeDeleted || isInFolder(draft.address, Long.MAX_VALUE, Long.MAX_VALUE))) {
+        Drafts.all(context, inTrash).forEach { (key, draft) ->
+            if (key !in conversations) {
                 conversations[key] =
                     Conversation(draft.address, displayName = null, lastMessage = "", draft.changedAt, messageId = 0, isPinned = key in pinned)
             }
@@ -188,6 +186,7 @@ internal object SmsRepository {
                     displayName = nameOf(conversation.address),
                     lastMessage = texts[conversation.messageId].orEmpty(),
                     unreadCount = unreadCounts[key] ?: 0,
+                    isArchived = key in archived,
                 )
             }
             .sortedByDescending { it.isPinned }
@@ -214,18 +213,14 @@ internal object SmsRepository {
         messages.use { cursor -> while (cursor.moveToNext()) read(cursor) }
     }
 
-    /** Each result has the address of the message that was found, because [folderFilter] asks for that one. */
-    fun searchMessageConversations(
-        context: Context,
-        query: String,
-        includeArchived: Boolean = false,
-        includeDeleted: Boolean = false,
-    ): List<Conversation> {
+    /** Each result has the address of the message that was found, because [trashFilter] asks for that one. */
+    fun searchMessageConversations(context: Context, query: String, inTrash: Boolean): List<Conversation> {
         val needle = normalizeSmsSearchText(query)
         if (needle.isBlank()) return emptyList()
 
-        val isInFolder = folderFilter(context, includeArchived, includeDeleted)
+        val isListed = trashFilter(context, inTrash)
         val pinned = storedConversations(context, PINNED_CONVERSATIONS_KEY)
+        val archived = if (inTrash) emptySet() else archivedConversations(context)
         val matches = LinkedHashMap<String, Conversation>()
 
         // SMS providers differ in which SQL expressions they accept in selectionArgs.
@@ -245,7 +240,7 @@ internal object SmsRepository {
 
                 val address = it.getString(1)?.takeIf(String::isNotBlank) ?: continue
                 val key = conversationKey(address)
-                if (key !in matches && isInFolder(address, it.getLong(0), it.getLong(3))) {
+                if (key !in matches && isListed(address, it.getLong(0), it.getLong(3))) {
                     matches[key] = Conversation(
                         address = address,
                         displayName = null,
@@ -253,6 +248,7 @@ internal object SmsRepository {
                         date = it.getLong(3),
                         messageId = it.getLong(0),
                         isPinned = key in pinned,
+                        isArchived = key in archived,
                     )
                 }
             }
@@ -265,17 +261,12 @@ internal object SmsRepository {
     }
 
     /**
-     * Tells whether a folder shows a message. A conversation can be in two folders at once: with the messages from before its
-     * delete in the trash, and with later ones in the inbox or the archive.
+     * Tells whether a message is in the trash, or outside of it. A conversation can be in both at once: with the messages from
+     * before its delete in the trash, and with later ones in the inbox or the archive.
      */
-    fun folderFilter(context: Context, archived: Boolean, trash: Boolean): (address: String, messageId: Long, date: Long) -> Boolean {
+    fun trashFilter(context: Context, inTrash: Boolean): (address: String, messageId: Long, date: Long) -> Boolean {
         val entries = trashEntries(context).groupBy { it.address }
-        // The screen also asks when there is nothing to filter, and the first reading after an update goes through all messages.
-        val archivedConversations by lazy { archivedConversations(context) }
-        return { address, messageId, date ->
-            val isTrashed = entries[address].orEmpty().any { it.covers(messageId, date) }
-            if (trash) isTrashed else !isTrashed && (conversationKey(address) in archivedConversations) == archived
-        }
+        return { address, messageId, date -> entries[address].orEmpty().any { it.covers(messageId, date) } == inTrash }
     }
 
     fun purgeExpiredConversations(context: Context) {

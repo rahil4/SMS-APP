@@ -43,6 +43,12 @@ internal object AppIcons {
             "C21.08 11.03 17.15 8 12.5 8z",
     )
 
+    val Label = icon(
+        "Label",
+        "M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12z" +
+            "M16 17H5V7h11l3.55 5z",
+    )
+
     val Send = ImageVector.Builder("Send", 24.dp, 24.dp, 24f, 24f)
         .addPath(
             pathData = addPathNodes("M3.2 3.2 20.8 12 3.2 20.8 7.6 12z"),

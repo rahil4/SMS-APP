@@ -1,0 +1,523 @@
+package com.example.smsapp
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * The tabs at the bottom of the blue bar. The open one has a menu, which one more tap shows. The archive keeps its place at the end
+ * while the others scroll.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InboxTabs(
+    groups: ConversationGroups,
+    selected: InboxTab,
+    unreadCounts: Map<InboxTab, Int>,
+    isEnabled: Boolean,
+    onSelect: (InboxTab) -> Unit,
+    onCreateGroup: () -> Unit,
+    onAddConversations: (groupName: String) -> Unit,
+) {
+    val context = LocalContext.current
+    var renamedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primary)
+            .clipToBounds()
+            // On a phone that lies on its side, the buttons of Android can be at the end of the bar, as for the title above it.
+            .windowInsetsPadding(TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Horizontal))
+            .height(IntrinsicSize.Min)
+            .alpha(if (isEnabled) 1f else 0.5f),
+    ) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 4.dp)) {
+            LabelTab(
+                label = if (groups.isMainWithoutGroups) "اصلی" else "همه",
+                unreadCount = unreadCounts[InboxTab.Main] ?: 0,
+                isSelected = selected == InboxTab.Main,
+                isEnabled = isEnabled,
+                onSelect = { onSelect(InboxTab.Main) },
+            ) { close ->
+                if (groups.names.isNotEmpty()) {
+                    SwitchItem("گفتگوهای گروه‌ها را نشان نده", groups.isMainWithoutGroups) {
+                        ConversationGroupsRepository.setMainWithoutGroups(context, it)
+                    }
+                }
+                MenuItem("گروه جدید") { close(); onCreateGroup() }
+            }
+            groups.names.forEachIndexed { index, name ->
+                key(name) {
+                    LabelTab(
+                        label = name,
+                        unreadCount = unreadCounts[InboxTab.Group(name)] ?: 0,
+                        isMuted = name in groups.mutedNames,
+                        isSelected = selected == InboxTab.Group(name),
+                        isEnabled = isEnabled,
+                        position = index,
+                        onSelect = { onSelect(InboxTab.Group(name)) },
+                    ) { close ->
+                        MenuItem("افزودن گفتگو") { close(); onAddConversations(name) }
+                        SwitchItem("بی‌صدا", name in groups.mutedNames) { ConversationGroupsRepository.setMuted(context, name, it) }
+                        MenuItem("تغییر نام") { close(); renamedGroup = name }
+                        // The menu stays open for these two, because the tab can have more than one place to go.
+                        MenuItem("بردن به راست", enabled = index > 0) {
+                            ConversationGroupsRepository.moveGroup(context, name, towardsFirst = true)
+                        }
+                        MenuItem("بردن به چپ", enabled = index < groups.names.lastIndex) {
+                            ConversationGroupsRepository.moveGroup(context, name, towardsFirst = false)
+                        }
+                        MenuItem("حذف گروه", color = MaterialTheme.colorScheme.error) { close(); deletedGroup = name }
+                    }
+                }
+            }
+        }
+        // A picture leaves more room for the groups than its name would.
+        val isArchiveSelected = selected == InboxTab.Archive
+        val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
+        Tab(isArchiveSelected, isEnabled, onClick = { onSelect(InboxTab.Archive) }) {
+            Box {
+                ArchiveGlyph(
+                    tint = tabColor(isArchiveSelected),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp).size(21.dp).semantics { contentDescription = "بایگانی" },
+                )
+                if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
+            }
+        }
+    }
+
+    renamedGroup?.let { name ->
+        GroupNameDialog(
+            title = "تغییر نام گروه",
+            confirmLabel = "ذخیره",
+            initialName = name,
+            onConfirm = { newName ->
+                ConversationGroupsRepository.renameGroup(context, name, newName).also { isRenamed ->
+                    if (isRenamed) {
+                        renamedGroup = null
+                        onSelect(InboxTab.Group(newName.trim()))
+                    }
+                }
+            },
+            onDismiss = { renamedGroup = null },
+        )
+    }
+    deletedGroup?.let { name ->
+        AlertDialog(
+            onDismissRequest = { deletedGroup = null },
+            title = { Text("حذف گروه «$name»؟") },
+            text = { Text("فقط خود گروه حذف می‌شود. گفتگوهای آن با همهٔ پیام‌هایشان می‌مانند.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deletedGroup = null
+                    onSelect(InboxTab.Main)
+                    ConversationGroupsRepository.deleteGroup(context, name)
+                }) { Text("حذف گروه", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletedGroup = null }) { Text("لغو") } },
+        )
+    }
+}
+
+private fun tabColor(isSelected: Boolean) = Color.White.copy(alpha = if (isSelected) 1f else 0.8f)
+
+/** A tab with a name and a [menu]. It comes into view when it is selected, and when it moves to another [position]. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LabelTab(
+    label: String,
+    unreadCount: Int,
+    isSelected: Boolean,
+    isEnabled: Boolean,
+    onSelect: () -> Unit,
+    isMuted: Boolean = false,
+    position: Int = 0,
+    menu: @Composable (close: () -> Unit) -> Unit,
+) {
+    var isMenuOpen by remember { mutableStateOf(false) }
+    val inView = remember { BringIntoViewRequester() }
+    LaunchedEffect(isSelected, position) {
+        if (isSelected) {
+            // Until the next frame, the tab has its old size and place.
+            withFrameNanos {}
+            inView.bringIntoView()
+        }
+    }
+    Box(Modifier.bringIntoViewRequester(inView)) {
+        Tab(
+            isSelected = isSelected,
+            isEnabled = isEnabled,
+            onClick = { if (isSelected) isMenuOpen = true else onSelect() },
+            onClickLabel = if (isSelected) "بازکردن منو" else null,
+        ) {
+            Text(
+                label,
+                modifier = Modifier.widthIn(max = 140.dp),
+                color = tabColor(isSelected),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (unreadCount > 0) UnreadBadge(unreadCount, isMuted, Modifier.padding(start = 5.dp))
+            if (isSelected) Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.White)
+        }
+        DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) { menu { isMenuOpen = false } }
+    }
+}
+
+@Composable
+private fun Tab(
+    isSelected: Boolean,
+    isEnabled: Boolean,
+    onClick: () -> Unit,
+    onClickLabel: String? = null,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxHeight()
+            .heightIn(min = 40.dp)
+            .clickable(enabled = isEnabled, onClickLabel = onClickLabel, role = Role.Tab, onClick = onClick)
+            .semantics { selected = isSelected }
+            .drawBehind {
+                if (!isSelected) return@drawBehind
+                val inset = 7.dp.toPx()
+                val thickness = 3.dp.toPx()
+                // Its lower half is outside of the bar and not to be seen, so only the upper corners are round.
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(inset, size.height - thickness),
+                    size = Size(size.width - 2 * inset, 2 * thickness),
+                    cornerRadius = CornerRadius(thickness),
+                )
+            }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+    }
+}
+
+/** The messages of a muted group are counted too, but do not call for attention. */
+@Composable
+private fun UnreadBadge(count: Int, isMuted: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+            .background(if (isMuted) Color(0xFF90A4AE) else AccentGreen, CircleShape)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (count > 99) "99+" else count.toString(),
+            color = Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 12.sp,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+        )
+    }
+}
+
+/** The menu stays open, so that one sees the switch move. */
+@Composable
+private fun SwitchItem(label: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        onClick = { onChange(!isOn) },
+        modifier = Modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(isOn)
+        },
+        trailingIcon = { Switch(checked = isOn, onCheckedChange = null, modifier = Modifier.scale(0.75f)) },
+    )
+}
+
+/** [onConfirm] tells whether the name can be used. */
+@Composable
+internal fun GroupNameDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String = "",
+    onConfirm: (String) -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(initialName, selection = TextRange(initialName.length)))
+    }
+    fun confirm() {
+        if (!onConfirm(name.text)) Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            val focusRequester = remember { FocusRequester() }
+            // The content of a dialog is composed on its own, so outside of it the field may not be there yet.
+            LaunchedEffect(Unit) { focusRequester.requestFocus() }
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                modifier = Modifier.focusRequester(focusRequester),
+                label = { Text("نام گروه") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { confirm() }),
+                singleLine = true,
+            )
+        },
+        confirmButton = { TextButton(onClick = ::confirm) { Text(confirmLabel) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },
+    )
+}
+
+/** Asks for the group of some conversations. Their present one is marked if they all have the same. */
+@Composable
+internal fun AssignGroupDialog(
+    groups: ConversationGroups,
+    addresses: Set<String>,
+    onAssign: (groupName: String?) -> Unit,
+    onCreateGroup: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val presentGroups = addresses.map { groups.groupOf[conversationKey(it)] }.distinct()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (addresses.size == 1) "گروه گفتگو" else "گروه ${addresses.size} گفتگو") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                (listOf(null) + groups.names).forEach { name ->
+                    val isPresent = presentGroups == listOf(name)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(selected = isPresent, role = Role.RadioButton) { onAssign(name) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = isPresent, onClick = null)
+                        Text(name ?: "بدون گروه", Modifier.padding(start = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onCreateGroup),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Text(
+                        "گروه جدید",
+                        Modifier.padding(start = 10.dp),
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },
+    )
+}
+
+/**
+ * The page on which a group is filled. It has all conversations that are not in the group yet. One that is in another group or in the
+ * archive moves from there.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AddToGroupScreen(
+    groupName: String,
+    groups: ConversationGroups,
+    conversations: List<Conversation>,
+    onAdd: (addresses: Set<String>) -> Unit,
+    onClose: () -> Unit,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val drafts = Drafts.all(LocalContext.current, inTrash = false)
+    var query by rememberSaveable { mutableStateOf("") }
+    var selectedKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    val candidates = remember(conversations, drafts, groups, groupName) {
+        conversations.withDrafts(drafts).filter { it.isArchived || groups.groupOf[it.key] != groupName }
+    }
+    val found = remember(candidates, query) {
+        val text = normalizeSmsSearchText(query)
+        if (text.isEmpty()) candidates else candidates.filter { it.matchesPerson(text) || it.matchesPreview(text) }
+    }
+
+    BackHandler(onBack = onClose)
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.navigationBars.union(WindowInsets.ime),
+        topBar = {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                TopAppBar(
+                    title = {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.titleMedium.copy(color = Color.White, textDirection = TextDirection.Content),
+                            cursorBrush = SolidColor(Color.White),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                            decorationBox = { innerTextField ->
+                                Box {
+                                    if (query.isEmpty()) Text("نام، شماره یا متن", color = Color.White.copy(alpha = 0.65f))
+                                    innerTextField()
+                                }
+                            },
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = onClose) {
+                            Icon(Icons.Filled.Close, contentDescription = "بستن افزودن گفتگو", tint = Color.White)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary),
+                )
+            }
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                item(key = "hint") {
+                    when {
+                        candidates.isEmpty() -> EmptyMessage("گفتگوی دیگری برای افزودن نیست.")
+                        found.isEmpty() -> EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
+                        else -> Text(
+                            "گفتگوهایی را که باید در «$groupName» باشند لمس کنید.",
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                items(found, key = { "conversation-${it.key}" }) { conversation ->
+                    val isSelected = conversation.key in selectedKeys
+                    ConversationRow(
+                        conversation = conversation,
+                        isSelected = isSelected,
+                        sidePadding = 8.dp,
+                        note = groups.placeOf(conversation),
+                        modifier = Modifier.toggleable(value = isSelected, role = Role.Checkbox) {
+                            selectedKeys = if (it) selectedKeys + conversation.key else selectedKeys - conversation.key
+                        },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 8.dp).padding(start = 16.dp, end = 72.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    )
+                }
+            }
+            if (selectedKeys.isNotEmpty()) {
+                PickedBar(
+                    title = "${selectedKeys.size} گفتگو انتخاب شد",
+                    names = candidates.filter { it.key in selectedKeys }.map { it.displayName ?: it.address },
+                    actionLabel = "افزودن",
+                    onAction = { onAdd(selectedKeys) },
+                )
+            }
+        }
+    }
+}
