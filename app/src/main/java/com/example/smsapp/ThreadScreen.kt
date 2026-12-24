@@ -1,5 +1,8 @@
 package com.example.smsapp
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.telephony.SmsManager
 import android.text.SpannableString
 import android.text.format.DateFormat
@@ -43,12 +46,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +119,7 @@ private val PlaceholderColor = Color(0xFF757575)
 
 private const val DATE_LINE_GAP_MILLIS = 5 * 60 * 1000L
 private const val LINK_TAG = "link"
+private const val NUMBER_TAG = "number"
 
 private val MessageTextStyle = TextStyle(
     color = Color.White,
@@ -464,6 +470,8 @@ private fun MessageBubble(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val text = remember(item.body) { withLinks(item.body) }
+    // The number whose actions are on screen, if a tap just opened them.
+    var actionNumber by remember { mutableStateOf<DetectedNumber?>(null) }
     val shape = if (item.isOutgoing) OutgoingBubbleShape else IncomingBubbleShape
     val startPadding = if (item.isOutgoing) 10.dp else 10.dp + BubbleShape.TailWidth
     val endPadding = if (item.isOutgoing) 10.dp + BubbleShape.TailWidth else 10.dp
@@ -483,11 +491,18 @@ private fun MessageBubble(
             }
             .combinedClickable(
                 onClick = {
-                    val link = if (opensLinks) textLayout?.linkAt(pressPosition - textOrigin) else null
-                    if (link == null) {
-                        onClick()
-                    } else {
-                        try {
+                    val position = pressPosition - textOrigin
+                    val number = if (opensLinks) textLayout?.numberAt(position) else null
+                    val link = if (number == null && opensLinks) textLayout?.linkAt(position) else null
+                    when {
+                        number?.kind == DetectedNumber.Kind.Phone -> actionNumber = number
+                        // A card only ever gets copied: one tap, one obvious result.
+                        number != null -> {
+                            context.copyNumber(number.digits)
+                            Toast.makeText(context, "شماره کارت کپی شد.", Toast.LENGTH_SHORT).show()
+                        }
+                        link == null -> onClick()
+                        else -> try {
                             uriHandler.openUri(link)
                         } catch (_: Exception) {
                             Toast.makeText(context, "برنامه‌ای برای بازکردن این پیوند پیدا نشد.", Toast.LENGTH_SHORT).show()
@@ -500,6 +515,51 @@ private fun MessageBubble(
         style = MessageTextStyle,
         onTextLayout = { textLayout = it },
     )
+
+    actionNumber?.let { number ->
+        AlertDialog(
+            onDismissRequest = { actionNumber = null },
+            title = { Text(number.raw) },
+            text = {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                context.dial(number.digits)
+                                actionNumber = null
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("تماس", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                context.copyNumber(number.digits)
+                                actionNumber = null
+                                Toast.makeText(context, "شماره تلفن کپی شد.", Toast.LENGTH_SHORT).show()
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("کپی", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { actionNumber = null }) { Text("لغو") }
+            },
+        )
+    }
+}
+
+/** Puts [digits] on the clipboard, ready to paste into a dialler or a bank app. */
+private fun Context.copyNumber(digits: String) {
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("شماره", digits))
 }
 
 private fun withLinks(body: String): AnnotatedString {
@@ -513,7 +573,20 @@ private fun withLinks(body: String): AnnotatedString {
             addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, end)
             addStringAnnotation(LINK_TAG, span.url, start, end)
         }
+        detectNumbers(body).forEach { hit ->
+            addStyle(SpanStyle(textDecoration = TextDecoration.Underline), hit.range)
+            addStringAnnotation(NUMBER_TAG, hit.number.toAnnotation(), hit.range)
+        }
     }
+}
+
+private fun TextLayoutResult.numberAt(position: Offset): DetectedNumber? {
+    val line = getLineForVerticalPosition(position.y)
+    if (position.y !in getLineTop(line)..getLineBottom(line)) return null
+    if (position.x !in getLineLeft(line)..getLineRight(line)) return null
+    val offset = getOffsetForPosition(position)
+    return layoutInput.text.getStringAnnotations(NUMBER_TAG, offset, offset)
+        .firstOrNull()?.item?.let(::numberFromAnnotation)
 }
 
 private fun TextLayoutResult.linkAt(position: Offset): String? {
