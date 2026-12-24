@@ -83,6 +83,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -134,6 +135,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -486,6 +488,9 @@ private fun SmsApp(
             var updateMessage by remember { mutableStateOf<String?>(null) }
             var isRefreshing by remember { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
+            // What the far ends of a conversation swipe do; the settings change it on this device.
+            var swipeRightAction by remember { mutableStateOf(SwipePreferences.dragRight(context)) }
+            var swipeLeftAction by remember { mutableStateOf(SwipePreferences.dragLeft(context)) }
             var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
@@ -572,7 +577,8 @@ private fun SmsApp(
             fun changeList(change: (List<Conversation>) -> List<Conversation>, store: suspend () -> Unit = {}) {
                 conversations = change(conversations)
                 listChanges++
-                scope.launch {
+                // The main thread: after the store on the IO thread, the toasts and the list's own state are touched here.
+                scope.launch(Dispatchers.Main) {
                     store()
                     storedListChanges++
                     onRefresh()
@@ -1295,6 +1301,17 @@ private fun SmsApp(
                             downloadProgress = downloadProgress,
                             updateMessage = updateMessage,
                             onCheckUpdates = { scope.launch { checkForUpdates() } },
+                            swipeRightAction = swipeRightAction,
+                            swipeLeftAction = swipeLeftAction,
+                            onSwipeActionChange = { right, action ->
+                                if (right) {
+                                    SwipePreferences.setDragRight(context, action)
+                                    swipeRightAction = action
+                                } else {
+                                    SwipePreferences.setDragLeft(context, action)
+                                    swipeLeftAction = action
+                                }
+                            },
                             modifier = Modifier.fillMaxSize().padding(padding),
                         )
                     }
@@ -1400,6 +1417,8 @@ private fun SmsApp(
                             },
                             selectedConversationKeys = selectedConversationKeys,
                             isSelectingConversations = isSelectingConversations,
+                            swipeRightAction = swipeRightAction,
+                            swipeLeftAction = swipeLeftAction,
                             onOpen = { address ->
                                 if (isSelectingConversations) {
                                     toggleConversationSelection(address)
@@ -1736,6 +1755,8 @@ private fun InboxScreen(
     onBeginSelection: (String) -> Unit,
     selectedConversationKeys: Set<String>,
     isSelectingConversations: Boolean,
+    swipeRightAction: SwipeAction,
+    swipeLeftAction: SwipeAction,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1958,38 +1979,99 @@ private fun InboxScreen(
                     Column(modifier = Modifier) {
                         val address = conversation.address
                         val isSwiped = swipedKey == conversation.key
+                        // The side's bar: the configured action, or nothing when it cannot run here.
+                        fun barFor(action: SwipeAction): (@Composable (armed: Boolean) -> Unit)? = when (action) {
+                            SwipeAction.Delete -> {
+                                { armed ->
+                                    DeleteBar(address, isSwiped, armed) {
+                                        swipedKey = null
+                                        onMoveToTrash(address)
+                                    }
+                                }
+                            }
+                            SwipeAction.Archive ->
+                                if (conversation.isArchived) {
+                                    { armed ->
+                                        ActionBar(armed, {
+                                            swipedKey = null
+                                            onArchiveConversation(address, false)
+                                        }) {
+                                            Icon(
+                                                AppIcons.Undo,
+                                                contentDescription = "بازگردانی به صندوق پیام‌ها",
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    { armed ->
+                                        ActionBar(armed, {
+                                            swipedKey = null
+                                            onArchiveConversation(address, true)
+                                        }) {
+                                            ArchiveGlyph(
+                                                tint = Color.White,
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .semantics { contentDescription = "بایگانی گفتگو" },
+                                            )
+                                        }
+                                    }
+                                }
+                            SwipeAction.Call ->
+                                if (isCallable(address)) {
+                                    { armed ->
+                                        ActionBar(armed, {
+                                            swipedKey = null
+                                            context.dial(address)
+                                        }) {
+                                            Icon(Icons.Filled.Call, contentDescription = "تماس", tint = Color.White)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                }
+                        }
                         SwipeRow(
                             isOpen = isSwiped,
                             onOpenChange = { isOpen ->
                                 if (isOpen) swipedKey = conversation.key else if (swipedKey == conversation.key) swipedKey = null
                             },
                             enabled = !isSelectingConversations,
-                            leftBar = if (showTrash) null else {
-                                {
-                                    DeleteBar(address, isSwiped) {
-                                        swipedKey = null
-                                        onMoveToTrash(address)
-                                    }
-                                }
-                            },
+                            leftBar = if (showTrash) null else barFor(swipeRightAction),
                             rightBar = when {
-                                conversation.isArchived || showTrash -> {
-                                    {
-                                        ActionBar(AppIcons.Undo, "بازگردانی به صندوق پیام‌ها") {
+                                showTrash -> {
+                                    { armed ->
+                                        ActionBar(armed, {
                                             swipedKey = null
-                                            if (showTrash) onRestoreConversation(address) else onArchiveConversation(address, false)
+                                            onRestoreConversation(address)
+                                        }) {
+                                            Icon(
+                                                AppIcons.Undo,
+                                                contentDescription = "بازگردانی به صندوق پیام‌ها",
+                                                tint = Color.White,
+                                            )
                                         }
                                     }
                                 }
-                                isCallable(address) -> {
-                                    {
-                                        ActionBar(Icons.Filled.Call, "تماس") {
-                                            swipedKey = null
-                                            context.dial(address)
-                                        }
+                                else -> barFor(swipeLeftAction)
+                            },
+                            onFarSwipe = { pulledRight ->
+                                swipedKey = null
+                                when {
+                                    // In the trash the only side that moves restores; the other is clamped away.
+                                    showTrash -> onRestoreConversation(address)
+                                    pulledRight -> when (swipeRightAction) {
+                                        SwipeAction.Delete -> onMoveToTrash(address)
+                                        SwipeAction.Archive -> onArchiveConversation(address, !conversation.isArchived)
+                                        SwipeAction.Call -> if (isCallable(address)) context.dial(address)
+                                    }
+                                    else -> when (swipeLeftAction) {
+                                        SwipeAction.Delete -> onMoveToTrash(address)
+                                        SwipeAction.Archive -> onArchiveConversation(address, !conversation.isArchived)
+                                        SwipeAction.Call -> if (isCallable(address)) context.dial(address)
                                     }
                                 }
-                                else -> null
                             },
                         ) {
                             ConversationCard(
@@ -2035,8 +2117,13 @@ private fun SettingsScreen(
     downloadProgress: Int?,
     updateMessage: String?,
     onCheckUpdates: () -> Unit,
+    swipeRightAction: SwipeAction,
+    swipeLeftAction: SwipeAction,
+    onSwipeActionChange: (right: Boolean, action: SwipeAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Which side is being re-chosen: the right one, the left one, or neither while no dialog is open.
+    var choosingSide by remember { mutableStateOf<Boolean?>(null) }
     val status = when {
         isCheckingUpdate -> "در حال بررسی نسخه‌های جدید…"
         availableUpdate != null -> "نسخهٔ ${availableUpdate.versionName} برای نصب موجود است."
@@ -2045,23 +2132,52 @@ private fun SettingsScreen(
     }
 
     Column(
-        modifier = modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+        modifier.padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // One card per subject: its title on top, its rows underneath.
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("نسخهٔ برنامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("کشیدن ردیف گفتگو", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    currentVersion,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-                    textAlign = TextAlign.End,
+                    "کشیدن کوتاه فقط دکمه را نشان می‌دهد؛ کشیدن بیشتر همان‌جا انجام می‌شود.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("وضعیت به‌روزرسانی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
+                SettingRow("کشیدن به چپ", swipeLeftAction.label) { choosingSide = false }
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("به‌روزرسانی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("نسخهٔ برنامه", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        currentVersion,
+                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                        textAlign = TextAlign.End,
+                    )
+                }
+                Text(
+                    "وضعیت به‌روزرسانی",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text(status, style = MaterialTheme.typography.bodyMedium)
                 if (isDownloadingUpdate) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2085,6 +2201,58 @@ private fun SettingsScreen(
                 }
             }
         }
+    }
+
+    choosingSide?.let { right ->
+        val current = if (right) swipeRightAction else swipeLeftAction
+        AlertDialog(
+            onDismissRequest = { choosingSide = null },
+            title = { Text(if (right) "کشیدن به راست" else "کشیدن به چپ") },
+            text = {
+                Column {
+                    SwipeAction.values().forEach { action ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.RadioButton) {
+                                    onSwipeActionChange(right, action)
+                                    choosingSide = null
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = current == action, onClick = null)
+                            Text(action.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { choosingSide = null }) { Text("لغو") }
+            },
+        )
+    }
+}
+
+/** One row of a settings card: the label on the start side, its current value on the end side. */
+@Composable
+private fun SettingRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 

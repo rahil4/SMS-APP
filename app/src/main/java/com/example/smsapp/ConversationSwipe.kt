@@ -1,5 +1,7 @@
 package com.example.smsapp
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,7 +44,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.Dispatchers
@@ -64,24 +66,64 @@ import kotlinx.coroutines.withContext
 /** The part of a bar that a released row leaves uncovered. The bar's icon is centred in it. */
 private val ButtonWidth = 64.dp
 
+/** What a side of a conversation row does; chosen per side in the settings. */
+internal enum class SwipeAction(val label: String) {
+    Delete("حذف"),
+    Archive("آرشیو"),
+    Call("تماس"),
+}
+
+/** Which action each side of a row runs, stored on this device only. */
+internal object SwipePreferences {
+    private const val PREFERENCES_NAME = "swipe_preferences"
+    private const val RIGHT_KEY = "drag_right_action"
+    private const val LEFT_KEY = "drag_left_action"
+
+    /** Pulling the row to the right uncovers its left side; pulling it to the left uncovers the right side. */
+    fun dragRight(context: Context): SwipeAction = read(context, RIGHT_KEY, SwipeAction.Delete)
+
+    fun dragLeft(context: Context): SwipeAction = read(context, LEFT_KEY, SwipeAction.Call)
+
+    fun setDragRight(context: Context, action: SwipeAction) = write(context, RIGHT_KEY, action)
+
+    fun setDragLeft(context: Context, action: SwipeAction) = write(context, LEFT_KEY, action)
+
+    private fun read(context: Context, key: String, fallback: SwipeAction): SwipeAction {
+        val stored = preferences(context).getString(key, null) ?: return fallback
+        return SwipeAction.values().firstOrNull { it.name == stored } ?: fallback
+    }
+
+    private fun write(context: Context, key: String, action: SwipeAction) {
+        preferences(context).edit().putString(key, action.name).apply()
+    }
+
+    private fun preferences(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+}
+
 /**
- * Textra's swipe: the row follows the finger and uncovers [leftBar] or [rightBar]. The swipe itself changes nothing. A
- * released row stays open by the width of the bar's button, which does the work.
+ * Textra's swipe: the row follows the finger and uncovers [leftBar] or [rightBar]. A released row stays open by the width of the
+ * bar's button, which does the work on a tap. Pulled or flicked past [triggerDistance], the release runs [onFarSwipe] instead —
+ * the bar darkens while the finger is that far, so the coming action is visible before the release.
  */
 @Composable
 internal fun SwipeRow(
     isOpen: Boolean,
     onOpenChange: (Boolean) -> Unit,
     enabled: Boolean,
-    leftBar: (@Composable () -> Unit)?,
-    rightBar: (@Composable () -> Unit)?,
+    leftBar: (@Composable (armed: Boolean) -> Unit)?,
+    rightBar: (@Composable (armed: Boolean) -> Unit)?,
+    onFarSwipe: (pulledRight: Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val buttonWidth = with(LocalDensity.current) { ButtonWidth.toPx() }
+    // Two and a half buttons from the middle: far enough to mean the action, close enough to reach with one pull.
+    val triggerDistance = buttonWidth * 2.5f
     // Both are positive when the row is pulled to the right.
     var offset by remember { mutableFloatStateOf(0f) }
     var restingOffset by remember { mutableFloatStateOf(0f) }
     val pulledTo by remember { derivedStateOf { sign(offset) } }
+    val armed by remember { derivedStateOf { abs(offset) >= triggerDistance } }
 
     val dragState = rememberDraggableState { delta ->
         // Pushing an open row back only closes it. The other bar takes a swipe of its own.
@@ -117,9 +159,16 @@ internal fun SwipeRow(
                 onDragStopped = { velocity ->
                     // Where the row would drift in a tenth of a second, so a short flick counts as much as a long pull.
                     val drift = offset + velocity * 0.1f
-                    val staysOpen = drift * sign(offset) > buttonWidth / 2
-                    onOpenChange(staysOpen)
-                    if (staysOpen) settle(buttonWidth * sign(offset), velocity) else settle(0f)
+                    val side = sign(offset)
+                    if (side != 0f && abs(drift) >= triggerDistance) {
+                        onFarSwipe(side > 0f)
+                        onOpenChange(false)
+                        settle(0f)
+                    } else {
+                        val staysOpen = drift * side > buttonWidth / 2
+                        onOpenChange(staysOpen)
+                        if (staysOpen) settle(buttonWidth * side, velocity) else settle(0f)
+                    }
                 },
             )
             .drawWithContent {
@@ -133,7 +182,7 @@ internal fun SwipeRow(
         val bar = if (pulledTo > 0f) leftBar else if (pulledTo < 0f) rightBar else null
         if (bar != null) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Box(Modifier.matchParentSize()) { bar() }
+                Box(Modifier.matchParentSize()) { bar(armed) }
             }
         }
         Box(
@@ -149,7 +198,7 @@ internal fun SwipeRow(
 
 /** The left bar. The first tap opens the trash can, the second one deletes; pulled further, it counts the messages. */
 @Composable
-internal fun DeleteBar(address: String, isOpen: Boolean, onDelete: () -> Unit) {
+internal fun DeleteBar(address: String, isOpen: Boolean, armed: Boolean, onDelete: () -> Unit) {
     val context = LocalContext.current
     var isLidOpen by remember(isOpen) { mutableStateOf(false) }
     val lidAngle by animateFloatAsState(if (isLidOpen) 90f else 0f, label = "trash can lid")
@@ -173,14 +222,18 @@ internal fun DeleteBar(address: String, isOpen: Boolean, onDelete: () -> Unit) {
                 Text("پیام", color = Color(0xFFB2D8FF), fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
+        // Far enough with the finger: the release deletes without the second tap. It darkens the whole bar.
+        if (armed) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.25f)))
     }
 }
 
-/** The right bar, with a button that acts at once. */
+/** A bar with a button that acts at once. Far enough with the finger, the release presses it. */
 @Composable
-internal fun ActionBar(icon: ImageVector, description: String, onClick: () -> Unit) {
+internal fun ActionBar(armed: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(AccentGreen), contentAlignment = Alignment.CenterEnd) {
-        BarButton(onClick) { Icon(icon, contentDescription = description, tint = Color.White) }
+        BarButton(onClick, icon)
+        // Far enough with the finger, the release presses the button.
+        if (armed) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.25f)))
     }
 }
 
