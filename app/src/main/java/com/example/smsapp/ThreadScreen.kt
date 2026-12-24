@@ -425,7 +425,11 @@ private fun DateLine(timestamp: Long, sim: SimCard?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Weighted, so with large text the date wraps instead of pushing the SIM off the screen.
-        Text(remember(timestamp) { formatMessageDate(timestamp) }, Modifier.weight(1f, fill = false), style = style)
+        Text(
+            remember(timestamp, DateCalendarStore.calendar.value) { formatMessageDate(timestamp) },
+            Modifier.weight(1f, fill = false),
+            style = style,
+        )
         if (sim != null) {
             Spacer(Modifier.width(9.dp))
             SimBadge(sim.slotNumber, DateLineColor, 14.dp)
@@ -436,10 +440,14 @@ private fun DateLine(timestamp: Long, sim: SimCard?) {
 }
 
 private fun formatMessageDate(timestamp: Long): String {
-    val year = { time: Long -> Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.YEAR) }
-    val fields = if (year(timestamp) == year(System.currentTimeMillis())) "EEEEMMMd" else "EEEEMMMdyyyy"
-    val locale = Locale.getDefault()
-    val date = SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, fields), locale).format(Date(timestamp))
+    val date = if (DateCalendarStore.calendar.value == DateCalendar.Jalali) {
+        "${formatJalaliWeekday(timestamp)}، ${formatJalaliDate(timestamp)}"
+    } else {
+        val year = { time: Long -> Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.YEAR) }
+        val fields = if (year(timestamp) == year(System.currentTimeMillis())) "EEEEMMMd" else "EEEEMMMdyyyy"
+        val locale = Locale.getDefault()
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, fields), locale).format(Date(timestamp))
+    }
     return "$date • ${formatTime(timestamp)}"
 }
 
