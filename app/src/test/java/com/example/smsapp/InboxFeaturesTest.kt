@@ -207,7 +207,7 @@ abstract class AppTest {
     protected fun fillGroup(name: String, addresses: List<String>) {
         openTabMenu(name, "افزودن گفتگو")
         clickMenuItem("افزودن گفتگو")
-        awaitShown("$name گفتگو")
+        awaitIconShown("بستن افزودن گفتگو")
         val wanted = addresses.toMutableList()
         // Only the rows that are on screen can be tapped, so take them from the screen as they come.
         while (wanted.isNotEmpty()) {
@@ -331,6 +331,9 @@ class MultiMoveTest : AppTest() {
     fun selectionMovesSeveralIntoAGroupAtOnce() {
         createGroup("یک")
         createGroup("دو")
+        clickOn("همه")
+        settleLong()
+        assertShown(people[1])
         longPress(people[1])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         // The long-pressed row is already chosen; tap the other two, not it again.
@@ -435,7 +438,7 @@ class UnreadFilterTest : AppTest() {
         settleLong()
         openTabMenu("همه", "فقط خوانده‌نشده‌ها")
         clickMenuItem("فقط خوانده‌نشده‌ها")
-        clickOn("جست‌وجو")
+        clickIcon("جست‌وجو")
         settle()
         rule.onNode(hasSetTextAction()).performTextInput("پیام")
         settle()
@@ -502,7 +505,8 @@ class GroupBarColourTest : AppTest() {
         openTabMenu("یک", "تغییر نام")
         clickMenuItem("تغییر نام")
         awaitShown("تغییر نام گروه")
-        val nameField = rule.onAllNodes(hasAnyAncestor(isDialog()) and hasText("یک"))
+        val nameField = rule.onAllNodes(hasAnyAncestor(isDialog()) and hasSetTextAction())
+        if (nameField.fetchSemanticsNodes().isEmpty()) fail("no name field in the rename dialog; on screen: ${screenTexts()}")
         nameField.get(0).performTextClearance()
         nameField.get(0).performTextInput("سه")
         clickOn("ذخیره")
