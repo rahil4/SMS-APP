@@ -493,6 +493,7 @@ private fun SmsApp(
             var swipeLeftAction by remember { mutableStateOf(SwipePreferences.dragLeft(context)) }
             // The stored calendar, back at every launch; tests clear the preferences before each one.
             remember { DateCalendarStore.load(context) }
+            remember { FontZoom.load(context) }
             val dateCalendar = DateCalendarStore.calendar.value
             var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
@@ -1861,7 +1862,8 @@ private fun InboxScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+                .background(MaterialTheme.colorScheme.background)
+                .pinchToZoomFont(context),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
@@ -2572,6 +2574,9 @@ internal fun ConversationRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium.copy(
+                            // The line height rides along, or the taller letters would still sit in the old line box.
+                            fontSize = MaterialTheme.typography.bodyMedium.fontSize * FontZoom.scale.value,
+                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * FontZoom.scale.value,
                             textDirection = if (messagePreviewIsRtl) TextDirection.Rtl else TextDirection.Ltr,
                         ),
                         textAlign = TextAlign.Start,
