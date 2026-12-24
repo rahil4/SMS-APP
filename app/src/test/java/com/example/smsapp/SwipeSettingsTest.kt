@@ -4,7 +4,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,8 +50,8 @@ class SwipeSettingsTest : AppTest() {
         settle()
         // A pull of sixty pixels: the bar of the default right side appears, but nothing runs.
         rule.onNodeWithText(address).performTouchInput {
-            down(Offset(20f, size.height / 2f))
-            moveTo(Offset(80f, size.height / 2f), durationMillis = 300)
+            down(center)
+            moveTo(Offset(center.x + 60f, center.y), durationMillis = 300)
             up()
         }
         settle()
