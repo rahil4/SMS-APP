@@ -1,6 +1,7 @@
 package com.example.smsapp
 
 import android.Manifest
+import android.app.Activity
 import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -78,6 +79,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
@@ -125,6 +127,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -148,6 +151,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -938,6 +942,28 @@ private fun SmsApp(
                     }
                 }
             }
+            // The top bar of the list takes the colour of the group whose tab is chosen. The others keep the usual blue.
+            val defaultBarColor = MaterialTheme.colorScheme.primary
+            val inboxBarColor = remember(selectedTab, groups, defaultBarColor) {
+                (selectedTab as? InboxTab.Group)?.let { groups.colors[it.name] }?.let { Color(it) }
+                    ?: defaultBarColor
+            }
+            val inboxBarContentColor = barContentColor(inboxBarColor)
+            // The icons of the status bar must be seen on the colour behind them.
+            val statusColor = when {
+                isThreadOpen -> headerColor
+                showRecipientPicker -> MaterialTheme.colorScheme.primary
+                // With these the search bar of its own stands in place of the top bar.
+                showSearch && !isSelectingConversations && selectedAddress == null && !composingNew && !showSettings ->
+                    MaterialTheme.colorScheme.primary
+                else -> inboxBarColor
+            }
+            val activity = LocalContext.current as? Activity
+            LaunchedEffect(statusColor) {
+                val window = activity?.window ?: return@LaunchedEffect
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+                    statusColor.luminance() > 0.3f
+            }
 
             // The messages on the screen are read. Those in the trash are older than any notification, so they do not count.
             val readAddress = selectedAddress.takeIf { thread != null && isThreadOpen && !showContactDetails && !isThreadInTrash }
@@ -1103,7 +1129,7 @@ private fun SmsApp(
                                     } else {
                                         selectedTab == InboxTab.Archive
                                     }
-                                    TopBarButton("گروه", enabled = canAct) { pendingGroupAssignments = selectedConversationKeys }
+                                    TopBarButton("انتقال به گروه", enabled = canAct) { pendingGroupAssignments = selectedConversationKeys }
                                     TopBarButton(if (areArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
                                         archiveConversations(selectedConversationKeys, archived = !areArchived)
                                         clearConversationSelection()
@@ -1160,10 +1186,27 @@ private fun SmsApp(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = if (isThreadOpen) headerColor else MaterialTheme.colorScheme.primary,
-                            titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                            navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
-                            actionIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = when {
+                                isThreadOpen -> headerColor
+                                showRecipientPicker -> MaterialTheme.colorScheme.primary
+                                else -> inboxBarColor
+                            },
+                            // The thread header and the recipient picker keep their white text; only the list's bar follows its colour.
+                            titleContentColor = if (isThreadOpen || showRecipientPicker) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                inboxBarContentColor
+                            },
+                            navigationIconContentColor = if (isThreadOpen || showRecipientPicker) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                inboxBarContentColor
+                            },
+                            actionIconContentColor = if (isThreadOpen || showRecipientPicker) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                inboxBarContentColor
+                            },
                         ),
                         )
                         }
@@ -1173,6 +1216,7 @@ private fun SmsApp(
                                 selected = selectedTab,
                                 unreadCounts = unreadCounts,
                                 isEnabled = !isSelectingConversations,
+                                barColor = inboxBarColor,
                                 onSelect = { selectedTab = it },
                                 onCreateGroup = { isNamingNewGroup = true },
                                 onAddConversations = { groupToFill = it },
@@ -1643,13 +1687,13 @@ private fun SearchTopBar(
 /** A text button takes the app's blue by default, which cannot be seen on the bar. */
 @Composable
 private fun TopBarButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(text) }
+    TextButton(onClick, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text(text) }
 }
 
 @Composable
 private fun UndoDeleteButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
-        Icon(AppIcons.Undo, contentDescription = "لغو حذف گفتگو", tint = Color.White)
+        Icon(AppIcons.Undo, contentDescription = "لغو حذف گفتگو", tint = LocalContentColor.current)
     }
 }
 
@@ -1703,8 +1747,13 @@ private fun InboxScreen(
     ) {
         val listedConversations = conversations.withDrafts(drafts)
         val query = normalizeSmsSearchText(searchQuery)
-        // The search goes through all tabs.
-        if (query.isEmpty()) return@remember listedConversations.filter { showTrash || tab in groups.tabsOf(it) }
+        // The search goes through all tabs, so the choice of a tab leaves it out.
+        if (query.isEmpty()) {
+            val unreadOnly = !showTrash && groups.isUnreadOnly(tab)
+            return@remember listedConversations.filter { conversation ->
+                showTrash || (tab in groups.tabsOf(conversation) && (!unreadOnly || conversation.unreadCount > 0))
+            }
+        }
         val messageSearchKeys = messageSearchConversations.mapTo(mutableSetOf()) { it.key }
         val searchCandidates = if (showSearch && searchScope != 1) {
             (listedConversations + messageSearchConversations).distinctBy { it.key }
@@ -1750,9 +1799,32 @@ private fun InboxScreen(
                     onRefresh = onRefresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-        val listState = key(tab, showTrash) { rememberLazyListState() }
+        // Where the list of the tab was scrolled to stays there, also after the app is closed. A search begins at the top.
+        val listKey = if (showTrash) " trash" else InboxTab.id(tab)
+        val listState = key(tab, showTrash, showSearch) {
+            val saved = remember { if (showSearch) 0 to 0 else TabListPositions.load(context, listKey) }
+            rememberLazyListState(saved.first, saved.second)
+        }
         LaunchedEffect(listState) {
             snapshotFlow { listState.isScrollInProgress }.collect { isScrolling -> if (isScrolling) swipedKey = null }
+        }
+        // At the end of a scroll the place is written down, but not while a search is open.
+        LaunchedEffect(listState, showSearch) {
+            var wasScrolling = false
+            snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                if (wasScrolling && !scrolling && !showSearch) {
+                    TabListPositions.save(context, listKey, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                }
+                wasScrolling = scrolling
+            }
+        }
+        // What was kept for the tab can be past the end of the list now, because conversations were deleted or hidden.
+        LaunchedEffect(filteredConversations) {
+            if (filteredConversations.isEmpty()) {
+                if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
+            } else if (listState.firstVisibleItemIndex > filteredConversations.lastIndex) {
+                listState.scrollToItem(filteredConversations.lastIndex)
+            }
         }
         // The list keeps its first row in place, and what comes in above that row would be out of sight.
         DisposableEffect(filteredConversations, availableUpdate) {
@@ -1862,17 +1934,21 @@ private fun InboxScreen(
                     EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
                 }
                 filteredConversations.isEmpty() -> item(key = "no-conversations") {
+                    val unreadOnly = !showTrash && groups.isUnreadOnly(tab)
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyMessage(
                             when {
                                 showTrash -> "سطل بازیافت خالی است."
+                                unreadOnly -> "پیام خوانده‌نشده‌ای نیست."
                                 tab == InboxTab.Archive -> "گفتگوی بایگانی‌شده‌ای ندارید."
                                 tab is InboxTab.Group -> "هنوز گفتگویی در این گروه نیست."
                                 groups.isMainWithoutGroups -> "گفتگویی بدون گروه ندارید."
                                 else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
                             },
                         )
-                        if (!showTrash && tab is InboxTab.Group) TextButton(onClick = { onAddToGroup(tab.name) }) { Text("افزودن گفتگو") }
+                        if (!showTrash && tab is InboxTab.Group && !unreadOnly) {
+                            TextButton(onClick = { onAddToGroup(tab.name) }) { Text("افزودن گفتگو") }
+                        }
                     }
                 }
                 else -> itemsIndexed(
