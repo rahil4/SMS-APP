@@ -181,8 +181,7 @@ abstract class AppTest {
                 fail("the archive menu did not open («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
         }
-        val archive = rule.onNodeWithContentDescription("بایگانی")
-        val isSelected = archive.fetchSemanticsNodes().any { node ->
+        val isSelected = rule.onAllNodesWithContentDescription("بایگانی").fetchSemanticsNodes().any { node ->
             (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
         }
         if (!isSelected) {
