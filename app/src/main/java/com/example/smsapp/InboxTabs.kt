@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -41,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -71,6 +73,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
@@ -81,6 +84,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -101,6 +106,31 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** The colours a group's top bar can take. The first is the usual blue, so choosing it is the way back to it. */
+internal val GroupBarPalette = listOf(
+    ContactColor("آبی", Color(0xFF1976D2)),
+    ContactColor("سرمه‌ای", Color(0xFF1A237E)),
+    ContactColor("لاجوردی", Color(0xFF0D47A1)),
+    ContactColor("نفتی", Color(0xFF01579B)),
+    ContactColor("یشمی", Color(0xFF00695C)),
+    ContactColor("جنگلی", Color(0xFF1B5E20)),
+    ContactColor("زیتونی", Color(0xFF33691E)),
+    ContactColor("خرمایی", Color(0xFF5D4037)),
+    ContactColor("زرشکی", Color(0xFF880E4F)),
+    ContactColor("عنابی", Color(0xFFB71C1C)),
+    ContactColor("دودی", Color(0xFF455A64)),
+    ContactColor("ذغالی", Color(0xFF263238)),
+    ContactColor("سبز کاجی", Color(0xFF1F493A)),
+    ContactColor("هویجی", Color(0xFFEA8538)),
+    ContactColor("کهربایی", Color(0xFFF7BD2F)),
+    ContactColor("کرمی", Color(0xFFF2EAD2)),
+    ContactColor("نعنایی", Color(0xFF8EC29B)),
+    ContactColor("دریایی", Color(0xFF4BA8A4)),
+)
+
+/** The text and icons on the top bar. A light colour needs a dark one to be read. */
+internal fun barContentColor(bar: Color): Color = if (bar.luminance() > 0.3f) Color(0xFF14181C) else Color.White
+
 /**
  * The tabs at the bottom of the blue bar. The open one has a menu, which one more tap shows. The archive keeps its place at the end
  * while the others scroll.
@@ -112,6 +142,7 @@ internal fun InboxTabs(
     selected: InboxTab,
     unreadCounts: Map<InboxTab, Int>,
     isEnabled: Boolean,
+    barColor: Color,
     onSelect: (InboxTab) -> Unit,
     onCreateGroup: () -> Unit,
     onAddConversations: (groupName: String) -> Unit,
@@ -119,11 +150,13 @@ internal fun InboxTabs(
     val context = LocalContext.current
     var renamedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var deletedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var coloringGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    val contentColor = barContentColor(barColor)
 
     Row(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primary)
+            .background(barColor)
             .clipToBounds()
             // On a phone that lies on its side, the buttons of Android can be at the end of the bar, as for the title above it.
             .windowInsetsPadding(TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Horizontal))
@@ -136,12 +169,16 @@ internal fun InboxTabs(
                 unreadCount = unreadCounts[InboxTab.Main] ?: 0,
                 isSelected = selected == InboxTab.Main,
                 isEnabled = isEnabled,
+                contentColor = contentColor,
                 onSelect = { onSelect(InboxTab.Main) },
             ) { close ->
                 if (groups.names.isNotEmpty()) {
                     SwitchItem("گفتگوهای گروه‌ها را نشان نده", groups.isMainWithoutGroups) {
                         ConversationGroupsRepository.setMainWithoutGroups(context, it)
                     }
+                }
+                SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(InboxTab.Main)) {
+                    ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Main), it)
                 }
                 MenuItem("گروه جدید") { close(); onCreateGroup() }
             }
@@ -154,11 +191,16 @@ internal fun InboxTabs(
                         isSelected = selected == InboxTab.Group(name),
                         isEnabled = isEnabled,
                         position = index,
+                        contentColor = contentColor,
                         onSelect = { onSelect(InboxTab.Group(name)) },
                     ) { close ->
                         MenuItem("افزودن گفتگو") { close(); onAddConversations(name) }
                         SwitchItem("بی‌صدا", name in groups.mutedNames) { ConversationGroupsRepository.setMuted(context, name, it) }
+                        SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(InboxTab.Group(name))) {
+                            ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Group(name)), it)
+                        }
                         MenuItem("تغییر نام") { close(); renamedGroup = name }
+                        MenuItem("رنگ نوار") { close(); coloringGroup = name }
                         // The menu stays open for these two, because the tab can have more than one place to go.
                         MenuItem("بردن به راست", enabled = index > 0) {
                             ConversationGroupsRepository.moveGroup(context, name, towardsFirst = true)
@@ -174,13 +216,28 @@ internal fun InboxTabs(
         // A picture leaves more room for the groups than its name would.
         val isArchiveSelected = selected == InboxTab.Archive
         val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
-        Tab(isArchiveSelected, isEnabled, onClick = { onSelect(InboxTab.Archive) }) {
-            Box {
-                ArchiveGlyph(
-                    tint = tabColor(isArchiveSelected),
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp).size(21.dp).semantics { contentDescription = "بایگانی" },
-                )
-                if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
+        var isArchiveMenuOpen by remember { mutableStateOf(false) }
+        Box {
+            Tab(
+                isSelected = isArchiveSelected,
+                isEnabled = isEnabled,
+                onClick = { if (isArchiveSelected) isArchiveMenuOpen = true else onSelect(InboxTab.Archive) },
+                onClickLabel = if (isArchiveSelected) "بازکردن منو" else null,
+                contentColor = contentColor,
+            ) {
+                Box {
+                    ArchiveGlyph(
+                        tint = tabColor(isArchiveSelected, contentColor),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp).size(21.dp)
+                            .semantics { contentDescription = "بایگانی" },
+                    )
+                    if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
+                }
+            }
+            DropdownMenu(expanded = isArchiveMenuOpen, onDismissRequest = { isArchiveMenuOpen = false }) {
+                SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(InboxTab.Archive)) {
+                    ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Archive), it)
+                }
             }
         }
     }
@@ -216,9 +273,55 @@ internal fun InboxTabs(
             dismissButton = { TextButton(onClick = { deletedGroup = null }) { Text("لغو") } },
         )
     }
+    coloringGroup?.let { name ->
+        val usual = GroupBarPalette.first().color
+        GroupColorDialog(
+            selected = groups.colors[name]?.let { Color(it) } ?: usual,
+            onSelect = { color ->
+                ConversationGroupsRepository.setGroupColor(context, name, color.takeIf { it != usual }?.toArgb())
+                coloringGroup = null
+            },
+            onDismiss = { coloringGroup = null },
+        )
+    }
 }
 
-private fun tabColor(isSelected: Boolean) = Color.White.copy(alpha = if (isSelected) 1f else 0.8f)
+private fun tabColor(isSelected: Boolean, content: Color) = content.copy(alpha = if (isSelected) 1f else 0.8f)
+
+/** Asks for the colour of a group's top bar. */
+@Composable
+internal fun GroupColorDialog(selected: Color, onSelect: (Color) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("رنگ نوار گروه") },
+        text = {
+            // On a short screen the last rows of the palette would sit below the dialog, where no tap can reach them.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                GroupBarPalette.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        row.forEach { option ->
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(option.color)
+                                    .selectable(selected = option.color == selected, role = Role.RadioButton) { onSelect(option.color) }
+                                    .semantics { contentDescription = option.name },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (option.color == selected) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, tint = barContentColor(option.color))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },
+    )
+}
 
 /** A tab with a name and a [menu]. It comes into view when it is selected, and when it moves to another [position]. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -228,6 +331,7 @@ private fun LabelTab(
     unreadCount: Int,
     isSelected: Boolean,
     isEnabled: Boolean,
+    contentColor: Color,
     onSelect: () -> Unit,
     isMuted: Boolean = false,
     position: Int = 0,
@@ -248,18 +352,19 @@ private fun LabelTab(
             isEnabled = isEnabled,
             onClick = { if (isSelected) isMenuOpen = true else onSelect() },
             onClickLabel = if (isSelected) "بازکردن منو" else null,
+            contentColor = contentColor,
         ) {
             Text(
                 label,
                 modifier = Modifier.widthIn(max = 140.dp),
-                color = tabColor(isSelected),
+                color = tabColor(isSelected, contentColor),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (unreadCount > 0) UnreadBadge(unreadCount, isMuted, Modifier.padding(start = 5.dp))
-            if (isSelected) Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.White)
+            if (isSelected) Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp), tint = contentColor)
         }
         DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) { menu { isMenuOpen = false } }
     }
@@ -271,6 +376,7 @@ private fun Tab(
     isEnabled: Boolean,
     onClick: () -> Unit,
     onClickLabel: String? = null,
+    contentColor: Color = Color.White,
     content: @Composable () -> Unit,
 ) {
     Row(
@@ -285,7 +391,7 @@ private fun Tab(
                 val thickness = 3.dp.toPx()
                 // Its lower half is outside of the bar and not to be seen, so only the upper corners are round.
                 drawRoundRect(
-                    color = Color.White,
+                    color = contentColor,
                     topLeft = Offset(inset, size.height - thickness),
                     size = Size(size.width - 2 * inset, 2 * thickness),
                     cornerRadius = CornerRadius(thickness),

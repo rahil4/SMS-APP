@@ -23,14 +23,15 @@ internal sealed interface InboxTab {
         private const val MAIN_ID = " main"
         private const val ARCHIVE_ID = " archive"
 
+        /** What a tab is stored as. */
+        fun id(tab: InboxTab): String = when (tab) {
+            Main -> MAIN_ID
+            is Group -> tab.name
+            Archive -> ARCHIVE_ID
+        }
+
         val Saver: Saver<InboxTab, String> = Saver(
-            save = { tab ->
-                when (tab) {
-                    Main -> MAIN_ID
-                    is Group -> tab.name
-                    Archive -> ARCHIVE_ID
-                }
-            },
+            save = { tab -> id(tab) },
             restore = { id ->
                 when (id) {
                     MAIN_ID -> Main
@@ -52,7 +53,13 @@ internal data class ConversationGroups(
     val mutedNames: Set<String>,
     /** Whether the first tab leaves out the conversations of the groups. */
     val isMainWithoutGroups: Boolean,
+    /** The colour of the top bar of each group, as an ARGB number. A group without one has the usual blue. */
+    val colors: Map<String, Int>,
+    /** The tabs that show only conversations with unread messages, by [InboxTab.id]. */
+    val unreadOnlyTabs: Set<String>,
 ) {
+    fun isUnreadOnly(tab: InboxTab) = InboxTab.id(tab) in unreadOnlyTabs
+
     /** The tabs that show a conversation. An archived one is only in the archive, and from there it returns to its group. */
     fun tabsOf(conversation: Conversation): Set<InboxTab> {
         if (conversation.isArchived) return setOf(InboxTab.Archive)
@@ -71,6 +78,8 @@ internal object ConversationGroupsRepository {
     private const val ASSIGNMENTS_KEY = "conversation_group_assignments"
     private const val MUTED_GROUPS_KEY = "muted_conversation_groups"
     private const val MAIN_WITHOUT_GROUPS_KEY = "main_tab_without_groups"
+    private const val GROUP_COLORS_KEY = "conversation_group_colors"
+    private const val UNREAD_ONLY_TABS_KEY = "unread_only_tabs"
 
     /** The names of the other tabs. */
     private val reservedNames = setOf("همه", "اصلی", "بایگانی")
@@ -91,6 +100,16 @@ internal object ConversationGroupsRepository {
                 .filterValues { it in names },
             mutedNames = preferences.getStringSet(MUTED_GROUPS_KEY, null).orEmpty().toSet(),
             isMainWithoutGroups = names.isNotEmpty() && preferences.getBoolean(MAIN_WITHOUT_GROUPS_KEY, false),
+            colors = runCatching { JSONObject(preferences.getString(GROUP_COLORS_KEY, null) ?: "{}") }.getOrDefault(JSONObject())
+                .let { stored ->
+                    stored.keys().asSequence()
+                        .associateWith { key -> stored.optInt(key) }
+                        .filterKeys { it in names }
+                        .filterValues { it != 0 }
+                },
+            unreadOnlyTabs = preferences.getStringSet(UNREAD_ONLY_TABS_KEY, null).orEmpty()
+                .filter { it == InboxTab.id(InboxTab.Main) || it == InboxTab.id(InboxTab.Archive) || it in names }
+                .toSet(),
         )
     }
 
@@ -130,6 +149,8 @@ internal object ConversationGroupsRepository {
             putNames(groups.names.map(::renamed))
             putAssignments(groups.groupOf.mapValues { renamed(it.value) })
             putStringSet(MUTED_GROUPS_KEY, groups.mutedNames.mapTo(mutableSetOf(), ::renamed))
+            putString(GROUP_COLORS_KEY, JSONObject(groups.colors.mapKeys { (name, _) -> renamed(name) }).toString())
+            putStringSet(UNREAD_ONLY_TABS_KEY, groups.unreadOnlyTabs.mapTo(mutableSetOf()) { if (it == oldName) newName else it })
         }
         return true
     }
@@ -141,6 +162,8 @@ internal object ConversationGroupsRepository {
             putNames(groups.names - name)
             putAssignments(groups.groupOf.filterValues { it != name })
             putStringSet(MUTED_GROUPS_KEY, groups.mutedNames - name)
+            putString(GROUP_COLORS_KEY, JSONObject(groups.colors - name).toString())
+            putStringSet(UNREAD_ONLY_TABS_KEY, groups.unreadOnlyTabs - name)
         }
     }
 
@@ -162,6 +185,19 @@ internal object ConversationGroupsRepository {
     fun setMainWithoutGroups(context: Context, withoutGroups: Boolean) =
         change(context) { putBoolean(MAIN_WITHOUT_GROUPS_KEY, withoutGroups) }
 
+    /** The colour of a group's top bar. With [argb] as null the usual blue is back. */
+    fun setGroupColor(context: Context, name: String, argb: Int?) {
+        val colors = load(context).colors.toMutableMap()
+        if (argb == null) colors.remove(name) else colors[name] = argb
+        change(context) { putString(GROUP_COLORS_KEY, JSONObject(colors).toString()) }
+    }
+
+    /** Whether the tab of [tabId] shows only conversations with unread messages. */
+    fun setUnreadOnly(context: Context, tabId: String, unreadOnly: Boolean) {
+        val tabs = load(context).unreadOnlyTabs
+        change(context) { putStringSet(UNREAD_ONLY_TABS_KEY, if (unreadOnly) tabs + tabId else tabs - tabId) }
+    }
+
     private fun isFree(name: String, others: List<String>): Boolean =
         name.isNotEmpty() && name !in reservedNames && others.none { it.equals(name, ignoreCase = true) }
 
@@ -175,6 +211,26 @@ internal object ConversationGroupsRepository {
         changes++
     }
 
-    private fun preferences(context: Context): SharedPreferences =
+    internal fun preferences(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+}
+
+/** Where the list of each tab was scrolled to, so it is still there the next time the tab is shown, also after the app is closed. */
+internal object TabListPositions {
+    private const val KEY = "tab_list_positions"
+
+    fun load(context: Context, id: String): Pair<Int, Int> {
+        val stored = runCatching { JSONObject(ConversationGroupsRepository.preferences(context).getString(KEY, null) ?: "{}") }
+            .getOrDefault(JSONObject())
+        val entry = stored.optJSONObject(id) ?: return 0 to 0
+        return entry.optInt("index", 0).coerceAtLeast(0) to entry.optInt("offset", 0).coerceAtLeast(0)
+    }
+
+    fun save(context: Context, id: String, index: Int, offset: Int) {
+        if (index < 0) return
+        val preferences = ConversationGroupsRepository.preferences(context)
+        val stored = runCatching { JSONObject(preferences.getString(KEY, null) ?: "{}") }.getOrDefault(JSONObject())
+        stored.put(id, JSONObject().put("index", index).put("offset", offset))
+        preferences.edit().putString(KEY, stored.toString()).apply()
+    }
 }

@@ -10,7 +10,7 @@ on:
       release_version:
         description: Release tag to publish after signing secrets are configured
         required: true
-        default: v0.1.56
+        default: v0.1.57
         type: string
 
 permissions:
@@ -69,6 +69,40 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      - name: Run unit tests
+        run: |
+          set +e
+          gradle :app:testDebugUnitTest --stacktrace --console=plain > "$RUNNER_TEMP/gradle-test.log" 2>&1
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            # The failing tests come first: a step may only write fifty annotations.
+            python3 scripts/test-failures.py | head -n 44
+            BLOCK=$(sed -n '/What went wrong:/,/^\* Try:/p' "$RUNNER_TEMP/gradle-test.log" | head -c 6000 | tr '\n' ' ')
+            if [ -z "$BLOCK" ]; then
+              BLOCK=$(head -c 6000 "$RUNNER_TEMP/gradle-test.log" | tr '\n' ' ')
+            fi
+            echo "::error title=Unit tests failed::$BLOCK"
+            grep -E "^e: |error:" "$RUNNER_TEMP/gradle-test.log" | head -n 12 | while IFS= read -r line; do
+              echo "::error title=Test compile::${line:0:300}"
+            done
+            # The tail of the log as short lines, so a crashed test JVM can still be read.
+            tail -n 400 "$RUNNER_TEMP/gradle-test.log" | grep -E "Exception|Error|FAILED|crashed|terminated|OutOfMemory|not found|did not" | tail -n 8 | while IFS= read -r line; do
+              echo "::error title=Test log::${line:0:300}"
+            done
+            find app/build/test-results -name '*.xml' -exec cat {} \; >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
+            head -c 200000 "$RUNNER_TEMP/gradle-test.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
+
+      - name: Upload unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/test-results/**/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Assemble debug and release APKs
         run: |
