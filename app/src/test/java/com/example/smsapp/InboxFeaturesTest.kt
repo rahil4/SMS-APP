@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -219,15 +220,27 @@ abstract class AppTest {
         }
         clickOn("افزودن")
         settleLong()
+        drainToasts()
     }
 
     protected fun swipeList(times: Int = 1) {
         repeat(times) {
             // The tab row also scrolls, so the list cannot be found by its scroll action alone; the middle of the screen is the list.
-            rule.onRoot().performTouchInput { swipeUp() }
+            // A confirmation toast is a root of its own, so the app's root is the first one, not the only one.
+            rule.onAllNodes(isRoot()).get(0).performTouchInput { swipeUp() }
             settle()
         }
         settleLong()
+    }
+
+    /** The confirmation toast is a window of its own; wait until it is gone. */
+    protected fun drainToasts() {
+        val deadline = System.currentTimeMillis() + 3_000
+        while (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size > 1) {
+            if (System.currentTimeMillis() > deadline) return
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
     }
 
     protected fun goBack() {
@@ -345,6 +358,7 @@ class MultiMoveTest : AppTest() {
         awaitShown("گروه 3 گفتگو")
         chooseGroupInDialog("یک")
         settleLong()
+        drainToasts()
         clickOn("یک")
         settleLong()
         people.forEach { address -> assertShown(address) }
@@ -361,6 +375,7 @@ class MultiMoveTest : AppTest() {
         clickMenuItem("گروه گفتگو")
         chooseGroupInDialog("دو")
         settleLong()
+        drainToasts()
         assertGone(people[0])
         clickOn("دو")
         settleLong()
@@ -368,21 +383,22 @@ class MultiMoveTest : AppTest() {
         clickOn("همه")
         settleLong()
         longPress(people[0])
-        clickMenuItem("بایگانی")
+        clickMenuItem("بایگانی گفتگو")
         settleLong()
         assertGone(people[0])
-        clickOn("بایگانی")
+        clickIcon("بایگانی")
         settleLong()
         assertShown(people[0])
         longPress(people[0])
         clickMenuItem("گروه گفتگو")
         chooseGroupInDialog("یک")
         settleLong()
+        drainToasts()
         assertGone(people[0])
         clickOn("یک")
         settleLong()
         assertShown(people[0])
-        clickOn("بایگانی")
+        clickIcon("بایگانی")
         settleLong()
         assertGone(people[0])
     }
@@ -464,6 +480,9 @@ class UnreadFilterTest : AppTest() {
     @Test
     fun archiveHasItsOwnSwitchAndKeepsItsNumber() {
         settleLong()
+        longPress(archiveAddress)
+        clickMenuItem("بایگانی گفتگو")
+        settleLong()
         openArchiveMenu("فقط خوانده‌نشده‌ها")
         clickMenuItem("فقط خوانده‌نشده‌ها")
         awaitShown("پیام خوانده‌نشده‌ای نیست.")
@@ -493,14 +512,14 @@ class GroupBarColourTest : AppTest() {
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("زرشکی").performClick()
-        settle()
-        assertFalse(statusIconsAreLight())
+        settleLong()
+        assertFalse("status icons should stay dark on زرشکی; on screen: ${screenTexts()}", statusIconsAreLight())
         closeMenu("پیام‌ها")
         recreate()
         settleLong()
         openTabMenu("یک", "رنگ نوار")
         closeMenu("پیام‌ها")
-        assertFalse(statusIconsAreLight())
+        assertFalse("زرشکی should be remembered after recreate; on screen: ${screenTexts()}", statusIconsAreLight())
         createGroup("دو")
         openTabMenu("یک", "تغییر نام")
         clickMenuItem("تغییر نام")
@@ -513,13 +532,13 @@ class GroupBarColourTest : AppTest() {
         settleLong()
         openTabMenu("سه", "رنگ نوار")
         closeMenu("پیام‌ها")
-        assertFalse(statusIconsAreLight())
+        assertFalse("the rename should carry the colour; on screen: ${screenTexts()}", statusIconsAreLight())
         openTabMenu("دو", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("نعنایی").performClick()
-        settle()
-        assertTrue(statusIconsAreLight())
+        settleLong()
+        assertTrue("نعنایی should light the status icons; on screen: ${screenTexts()}", statusIconsAreLight())
         closeMenu("پیام‌ها")
         openTabMenu("دو", "حذف گروه")
         clickMenuItem("حذف گروه")
@@ -530,8 +549,8 @@ class GroupBarColourTest : AppTest() {
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("نعنایی").performClick()
-        settle()
-        assertTrue(statusIconsAreLight())
+        settleLong()
+        assertTrue("the new colour should light the status icons; on screen: ${screenTexts()}", statusIconsAreLight())
         assertFalse(shown("زرشکی"))
     }
 }
