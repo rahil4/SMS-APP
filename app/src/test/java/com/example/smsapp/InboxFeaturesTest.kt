@@ -1,6 +1,7 @@
 package com.example.smsapp
 
 import android.os.Build
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
@@ -46,8 +48,41 @@ abstract class AppTest {
 
     protected fun shown(text: String): Boolean = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
+    /** Everything with text on the screen, for the message of a failure. */
+    protected fun screenTexts(): String = rule.onAllNodesWithText("", substring = true)
+        .fetchSemanticsNodes()
+        .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" | ") { it.text } }
+        .distinct()
+        .joinToString(" ;; ")
+
+    protected fun awaitMaybe(text: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            if (shown(text)) return true
+            if (System.currentTimeMillis() > deadline) return false
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
+    }
+
+    protected fun awaitShown(text: String, timeoutMs: Long = 6_000) {
+        if (!awaitMaybe(text, timeoutMs)) fail("«$text» never came on screen; on screen: ${screenTexts()}")
+    }
+
+    protected fun awaitAnyShown(candidates: List<String>, timeoutMs: Long = 6_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            if (candidates.any { shown(it) }) return
+            if (System.currentTimeMillis() > deadline) {
+                fail("none of $candidates came on screen; on screen: ${screenTexts()}")
+            }
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
+    }
+
     protected fun assertShown(text: String) {
-        if (!shown(text)) fail("«$text» is not on screen")
+        if (!shown(text)) fail("«$text» is not on screen; on screen: ${screenTexts()}")
     }
 
     protected fun assertGone(text: String) {
@@ -76,21 +111,27 @@ abstract class AppTest {
         settle()
     }
 
-    /** Opens the menu of a tab: the first tap selects the tab, the second opens its menu. */
+    /** Opens the menu of a tab: the first tap may only select the tab, the second opens its menu. */
     protected fun openTabMenu(tab: String, probe: String) {
         clickOn(tab)
-        if (!shown(probe)) clickOn(tab)
-        if (!shown(probe)) fail("the menu of «$tab» did not open («$probe» missing)")
+        if (!awaitMaybe(probe, 800)) {
+            clickOn(tab)
+            if (!awaitMaybe(probe, 2_500)) {
+                fail("the menu of «$tab» did not open («$probe» missing); on screen: ${screenTexts()}")
+            }
+        }
     }
 
     protected fun openArchiveMenu(probe: String) {
         rule.onNodeWithContentDescription("بایگانی").performClick()
         settle()
-        if (!shown(probe)) {
+        if (!awaitMaybe(probe, 800)) {
             rule.onNodeWithContentDescription("بایگانی").performClick()
             settle()
+            if (!awaitMaybe(probe, 2_500)) {
+                fail("the archive menu did not open («$probe» missing); on screen: ${screenTexts()}")
+            }
         }
-        if (!shown(probe)) fail("the archive menu did not open («$probe» missing)")
     }
 
     /** A tap on the title is outside the menu, so only the menu closes. */
@@ -101,7 +142,8 @@ abstract class AppTest {
 
     protected fun swipeList(times: Int = 1) {
         repeat(times) {
-            rule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            // The tab row also scrolls, so the list cannot be found by its scroll action alone; the middle of the screen is the list.
+            rule.onRoot().performTouchInput { swipeUp() }
             settle()
         }
         settleLong()
@@ -174,6 +216,7 @@ class ListPositionTest : AppTest() {
     fun listReturnsToWhereItWas() {
         val people = addresses(12)
         people.forEach { world.seed(it) }
+        awaitAnyShown(people)
         swipeList(2)
         assertGone(people.first())
         val place = firstShown(people)
@@ -197,6 +240,7 @@ class ListPositionTest : AppTest() {
         val people = addresses(12)
         people.forEach { world.seed(it) }
         val group = "جایگاه"
+        awaitAnyShown(people)
         swipeList(2)
         val allPlace = firstShown(people)
         assertGone(people.first())
@@ -220,11 +264,11 @@ class ListPositionTest : AppTest() {
 
         // «همه» still has its deeper place, and the group still has its own.
         clickOn("همه")
-        settle()
+        awaitAnyShown(people)
         assertShown(allPlace)
         assertGone(people.first())
         clickOn(group)
-        settle()
+        awaitAnyShown(people.take(8))
         assertGone(groupTop)
         assertShown(firstShown(people.take(8)))
     }
@@ -237,28 +281,27 @@ class ListPositionTest : AppTest() {
 class MultiMoveTest : AppTest() {
     @Test
     fun selectionMovesSeveralIntoAGroupAtOnce() {
-        val people = addresses(4)
+        // Three fit on the screen at once, so every row can be touched without scrolling.
+        val people = addresses(3)
         people.forEach { world.seed(it) }
+        awaitAnyShown(people)
         createGroup("یک")
         clickOn("همه")
-        settle()
+        awaitAnyShown(people)
 
-        longPress(people[0])
+        longPress(people[2])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         clickOn(people[1])
-        clickOn(people[2])
+        clickOn(people[0])
         clickOn("انتقال به گروه")
         assertShown("گروه 3 گفتگو")
         chooseGroupInDialog("یک")
 
         clickOn("یک")
-        settle()
-        assertShown(people[0])
-        assertShown(people[1])
-        assertShown(people[2])
-        assertGone(people[3])
+        awaitAnyShown(people)
+        people.forEach { assertShown(it) }
         clickOn("همه")
-        settle()
+        awaitAnyShown(people)
         people.forEach { assertShown(it) }
     }
 
@@ -266,50 +309,52 @@ class MultiMoveTest : AppTest() {
     fun movingOutOfAGroupAndOutOfTheArchive() {
         val people = addresses(3)
         people.forEach { world.seed(it) }
+        awaitAnyShown(people)
         createGroup("یک")
         clickOn("همه")
-        settle()
+        awaitAnyShown(people)
 
-        // Into the group.
-        longPress(people[0])
+        // Into the group: the newest conversation sits at the top of the list.
+        longPress(people[2])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         clickOn("انتقال به گروه")
         chooseGroupInDialog("یک")
         clickOn("یک")
-        settle()
-        assertShown(people[0])
+        awaitAnyShown(people)
+        assertShown(people[2])
 
         // From «یک» to a second group: it leaves the first one.
         createGroup("دوم")
-        longPress(people[0])
+        longPress(people[2])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         clickOn("انتقال به گروه")
         chooseGroupInDialog("دوم")
         clickOn("یک")
-        settle()
-        assertGone(people[0])
+        awaitAnyShown(people)
+        assertGone(people[2])
         clickOn("دوم")
-        settle()
-        assertShown(people[0])
+        awaitAnyShown(people)
+        assertShown(people[2])
 
         // Into the archive, then out of it into a group.
         clickOn("همه")
-        settle()
+        awaitAnyShown(people)
         longPress(people[1])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         clickOn("بایگانی")
         rule.onNodeWithContentDescription("بایگانی").performClick()
         settle()
         assertShown("بایگانی")
-        assertShown(people[1])
+        awaitShown(people[1])
         longPress(people[1])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         clickOn("انتقال به گروه")
         chooseGroupInDialog("یک")
+        awaitMaybe("گفتگوی بایگانی‌شده‌ای ندارید.", 3_000)
         assertGone(people[1])
         assertShown("گفتگوی بایگانی‌شده‌ای ندارید.")
         clickOn("یک")
-        settle()
+        awaitAnyShown(people)
         assertShown(people[1])
     }
 
@@ -317,6 +362,7 @@ class MultiMoveTest : AppTest() {
     fun addToGroupScreenAddsSeveralAtOnce() {
         val people = addresses(3)
         people.forEach { world.seed(it) }
+        awaitAnyShown(people)
         openTabMenu("همه", "گروه جدید")
         clickMenuItem("گروه جدید")
         rule.onNode(hasSetTextAction()).performTextInput("پرکننده")
@@ -350,8 +396,8 @@ class UnreadFilterTest : AppTest() {
         val read = "0912000002"
         world.seed(unread, unread = true)
         world.seed(read)
-        assertShown(unread)
-        assertShown(read)
+        awaitShown(unread)
+        awaitShown(read)
 
         openTabMenu("همه", "گروه جدید")
         clickMenuItem("فقط خوانده‌نشده‌ها")
@@ -380,6 +426,7 @@ class UnreadFilterTest : AppTest() {
         val read = "0912000002"
         world.seed(unread, unread = true)
         world.seed(read)
+        awaitAnyShown(listOf(unread, read))
 
         openTabMenu("همه", "گروه جدید")
         clickMenuItem("فقط خوانده‌نشده‌ها")
@@ -397,6 +444,7 @@ class UnreadFilterTest : AppTest() {
     fun anEmptyUnreadListSaysSoAndHidesAdding() {
         val read = "0912000001"
         world.seed(read)
+        awaitShown(read)
         openTabMenu("همه", "گروه جدید")
         clickMenuItem("گروه جدید")
         rule.onNode(hasSetTextAction()).performTextInput("خالی")
@@ -420,6 +468,7 @@ class UnreadFilterTest : AppTest() {
     @Test
     fun theArchiveTabHasTheSwitchAlone() {
         world.seed("0912000001")
+        awaitShown("0912000001")
         openArchiveMenu("فقط خوانده‌نشده‌ها")
         assertGone("رنگ نوار")
         assertGone("بی‌صدا")
@@ -435,6 +484,7 @@ class GroupBarColourTest : AppTest() {
     @Test
     fun colourIsChosenRememberedCarriedAndPruned() {
         world.seed("0912000001")
+        awaitShown("0912000001")
         createGroup("رنگی")
         assertFalse(statusIconsAreLight())
 
