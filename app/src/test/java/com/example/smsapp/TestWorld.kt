@@ -12,6 +12,8 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowTelephony
@@ -44,6 +46,12 @@ class TestWorld {
             Manifest.permission.POST_NOTIFICATIONS,
         )
         ShadowTelephony.ShadowSms.setDefaultSmsPackage(context.packageName)
+        // The app schedules the trash cleanup as soon as it starts, and the usual initializer does not run here.
+        try {
+            WorkManager.initialize(context, Configuration.Builder().build())
+        } catch (_: IllegalStateException) {
+            // Already initialized.
+        }
     }
 
     fun newRule(): AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> =
