@@ -2619,6 +2619,7 @@ internal fun ArchiveGlyph(tint: Color, modifier: Modifier = Modifier) {
 }
 
 /** The tray messages land in: the main tab's face now that its words are gone. */
+@Composable
 internal fun InboxGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val stroke = 2.dp.toPx()
