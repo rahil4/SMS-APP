@@ -132,6 +132,15 @@ abstract class AppTest {
         settle()
     }
 
+    /** A tab is tapped by its words when it has words, by its icon's name when it wears a picture. */
+    protected fun clickTab(name: String) {
+        if (rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()) {
+            clickOn(name)
+        } else {
+            clickIcon(name)
+        }
+    }
+
     /** A tap on a menu item, which may have to be scrolled into the menu first. */
     protected fun clickMenuItem(text: String) {
         // The same words can sit behind the menu as a button, so prefer the one inside a popup or dialog.
@@ -153,9 +162,9 @@ abstract class AppTest {
 
     /** Opens the menu of a tab: the first tap may only select the tab, the second opens its menu. */
     protected fun openTabMenu(tab: String, probe: String) {
-        clickOn(tab)
+        clickTab(tab)
         if (!awaitMaybe(probe, 800)) {
-            clickOn(tab)
+            clickTab(tab)
             if (!awaitMaybe(probe, 2_500)) {
                 fail("the menu of «$tab» did not open («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
@@ -167,9 +176,11 @@ abstract class AppTest {
     }
 
     protected fun tabIsSelected(name: String): Boolean =
-        rule.onAllNodes(hasText(name)).fetchSemanticsNodes().any { node ->
-            (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
-        }
+        (rule.onAllNodes(hasText(name)).fetchSemanticsNodes() +
+            rule.onAllNodesWithContentDescription(name).fetchSemanticsNodes())
+            .any { node ->
+                (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
+            }
 
     protected fun openArchiveMenu(probe: String) {
         rule.onNodeWithContentDescription("بایگانی").performClick()
@@ -224,6 +235,18 @@ abstract class AppTest {
     protected fun clickIcon(description: String) {
         rule.onNodeWithContentDescription(description).performClick()
         settle()
+    }
+
+    /** Waits until an icon leaves the screen — the main tab hides with the bar while a thread is open. */
+    protected fun awaitIconGone(description: String, timeoutMs: Long = 6_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("icon «$description» never left the screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
+            }
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
     }
 
     /** The address of a conversation row that is on screen right now. */
@@ -393,7 +416,7 @@ class ListPositionTest : AppTest() {
         val scrolled = screenTexts()
         val openOn = visibleAddress()
         clickOn(openOn)
-        awaitGone("همه")
+        awaitIconGone("همه")
         goBack()
         settleLong()
         assertEquals(scrolled, screenTexts())
@@ -404,7 +427,7 @@ class ListPositionTest : AppTest() {
         settleLong()
         createGroup("دو")
         fillGroup("دو", people)
-        clickOn("همه")
+        clickTab("همه")
         settleLong()
         swipeList()
         val mainPlace = screenTexts()
@@ -412,7 +435,7 @@ class ListPositionTest : AppTest() {
         settleLong()
         swipeList()
         val groupPlace = screenTexts()
-        clickOn("همه")
+        clickTab("همه")
         settleLong()
         assertEquals(mainPlace, screenTexts())
         clickOn("دو")
@@ -435,7 +458,7 @@ class MultiMoveTest : AppTest() {
     fun selectionMovesSeveralIntoAGroupAtOnce() {
         createGroup("یک")
         createGroup("دو")
-        clickOn("همه")
+        clickTab("همه")
         settleLong()
         assertShown(people[1])
         longPress(people[1])
@@ -471,7 +494,7 @@ class MultiMoveTest : AppTest() {
         clickOn("دو")
         settleLong()
         assertShown(people[0])
-        clickOn("همه")
+        clickTab("همه")
         settleLong()
         longPress(people[0])
         clickMenuItem("بایگانی گفتگو")
@@ -499,7 +522,7 @@ class MultiMoveTest : AppTest() {
         createGroup("یک")
         fillGroup("یک", people)
         people.forEach { assertShown(it) }
-        clickOn("همه")
+        clickTab("همه")
         settleLong()
         people.forEach { assertShown(it) }
     }
@@ -558,7 +581,7 @@ class UnreadFilterTest : AppTest() {
         settleLong()
         // Reading the last unread conversation empties the filtered list.
         clickOn(unread)
-        awaitGone("همه")
+        awaitIconGone("همه")
         goBack()
         settleLong()
         openTabMenu("همه", "فقط خوانده‌نشده‌ها")
@@ -646,5 +669,21 @@ class GroupBarColourTest : AppTest() {
         awaitGroupColor("سه")
         awaitStatusIcons(true)
         assertFalse(shown("زرشکی"))
+    }
+}
+
+/** The main tab lost its words and wears a tray now; it must still be findable and still say its name. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class MainTabIconTest : AppTest() {
+    @Test
+    fun theMainTabWearsAnIconAndKeepsItsName() {
+        settle()
+        if (shown("همه")) fail("the main tab still shows its words; on screen: ${screenTexts()}")
+        if (rule.onAllNodesWithContentDescription("همه").fetchSemanticsNodes().isEmpty()) {
+            fail("the main tab's icon is missing; on screen: ${screenTexts()}")
+        }
+        if (!tabIsSelected("همه")) fail("the main tab is not the chosen one; on screen: ${screenTexts()}")
     }
 }
