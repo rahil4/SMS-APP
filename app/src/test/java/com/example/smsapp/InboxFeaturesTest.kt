@@ -266,7 +266,7 @@ abstract class AppTest {
     protected fun chooseSwatch(colorName: String) {
         val swatch = rule.onNodeWithContentDescription(colorName)
         swatch.performScrollTo()
-        val node = swatch.fetchSemanticsNodes().firstOrNull()
+        val node = rule.onAllNodesWithContentDescription(colorName).fetchSemanticsNodes().firstOrNull()
         swatchTrace = "bounds=${node?.boundsInRoot} dialogAfter=${shown("رنگ نوار گروه")}"
         swatch.performClick()
         settle()
