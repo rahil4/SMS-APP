@@ -10,7 +10,7 @@ on:
       release_version:
         description: Release tag to publish after signing secrets are configured
         required: true
-        default: v0.1.64
+        default: v0.1.65
         type: string
 
 permissions:

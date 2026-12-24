@@ -35,20 +35,31 @@ class PinchZoomTest : AppTest() {
 
     private fun bodyHeight(): Float = rule.onNodeWithText(body).fetchSemanticsNode().boundsInRoot.height
 
+    private fun titleHeight(): Float = rule.onNodeWithText(address).fetchSemanticsNode().boundsInRoot.height
+
     @Test
     fun pinchingTheListGrowsThePreviewAndKeepsIt() {
         settle()
         val before = bodyHeight()
+        val titleBefore = titleHeight()
         rule.onNodeWithText(body).performTouchInput { pinch(2f) }
         settle()
         val after = bodyHeight()
         if (after <= before) fail("the preview did not grow: $before -> $after; on screen: ${screenTexts()}")
+        val titleAfter = titleHeight()
+        if (titleAfter <= titleBefore) {
+            fail("the contact name did not grow: $titleBefore -> $titleAfter; on screen: ${screenTexts()}")
+        }
         assertEquals(2f, FontZoom.scale.value, 0.01f)
         // The size is written down when the fingers lift, and a fresh start reads it back.
         recreate()
         settle()
         val kept = bodyHeight()
         if (abs(kept - after) > 1f) fail("the size did not survive a fresh start: $after -> $kept")
+        val titleKept = titleHeight()
+        if (abs(titleKept - titleAfter) > 1f) {
+            fail("the name's size did not survive a fresh start: $titleAfter -> $titleKept")
+        }
         assertEquals(2f, FontZoom.scale.value, 0.01f)
     }
 
