@@ -84,6 +84,7 @@ jobs:
             grep -A 30 -E '(^e: |error:|What went wrong:|FAILURE:|Could not |^ *>)' "$RUNNER_TEMP/gradle-test.log" | head -n 120 | while IFS= read -r line; do
               echo "::error::$line"
             done
+            python3 scripts/test-failures.py | head -n 40
             find app/build/test-results -name '*.xml' -exec cat {} \; >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
             head -c 200000 "$RUNNER_TEMP/gradle-test.log" >> "$GITHUB_STEP_SUMMARY"
           fi
