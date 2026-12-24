@@ -2523,6 +2523,11 @@ internal fun ConversationRow(
                         PinGlyph(tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                     }
+                    // The contact's name grows with the pinch, the way the preview below it does.
+                    val titleStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * FontZoom.scale.value,
+                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * FontZoom.scale.value,
+                    )
                     Text(
                         conversationTitle,
                         modifier = Modifier.weight(1f),
@@ -2530,9 +2535,9 @@ internal fun ConversationRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = if (conversation.displayName == null) {
-                            MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+                            titleStyle.copy(textDirection = TextDirection.Ltr)
                         } else {
-                            MaterialTheme.typography.bodyLarge
+                            titleStyle
                         },
                         textAlign = if (isRtlText(conversationTitle)) TextAlign.End else TextAlign.Start,
                     )
