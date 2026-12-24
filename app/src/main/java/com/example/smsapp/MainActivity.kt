@@ -2522,7 +2522,16 @@ internal fun ConversationRow(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         formatConversationTime(conversation.date),
-                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                        // A size up from the old label, without letter-spacing, which Persian script does not want.
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            letterSpacing = 0.sp,
+                            // The Jalali date reads right to left; only the Gregorian one needs the Latin direction.
+                            textDirection = if (DateCalendarStore.calendar.value == DateCalendar.Jalali) {
+                                TextDirection.Rtl
+                            } else {
+                                TextDirection.Ltr
+                            },
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
