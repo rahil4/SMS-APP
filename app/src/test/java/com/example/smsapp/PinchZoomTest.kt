@@ -45,7 +45,7 @@ class PinchZoomTest : AppTest() {
         if (after <= before) fail("the preview did not grow: $before -> $after; on screen: ${screenTexts()}")
         assertEquals(2f, FontZoom.scale.value, 0.01f)
         // The size is written down when the fingers lift, and a fresh start reads it back.
-        rule.recreate()
+        recreate()
         settle()
         val kept = bodyHeight()
         if (abs(kept - after) > 1f) fail("the size did not survive a fresh start: $after -> $kept")
