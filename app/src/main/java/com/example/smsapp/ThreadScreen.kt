@@ -586,8 +586,10 @@ private fun withLinks(body: String): AnnotatedString {
 private fun TextLayoutResult.numberAt(position: Offset): DetectedNumber? {
     val line = getLineForVerticalPosition(position.y)
     if (position.y !in getLineTop(line)..getLineBottom(line)) return null
-    if (position.x !in getLineLeft(line)..getLineRight(line)) return null
-    val offset = getOffsetForPosition(position)
+    // A wrapped number makes its later lines shorter; judge against the whole
+    // text box instead of this line, or a tap mid-number falls on "empty" ground.
+    if (position.x !in 0f..size.width.toFloat()) return null
+    val offset = getOffsetForPosition(position).coerceAtMost(layoutInput.text.length - 1)
     return layoutInput.text.getStringAnnotations(NUMBER_TAG, offset, offset)
         .firstOrNull()?.item?.let(::numberFromAnnotation)
 }
