@@ -577,7 +577,8 @@ private fun SmsApp(
             fun changeList(change: (List<Conversation>) -> List<Conversation>, store: suspend () -> Unit = {}) {
                 conversations = change(conversations)
                 listChanges++
-                scope.launch {
+                // The main thread: after the store on the IO thread, the toasts and the list's own state are touched here.
+                scope.launch(Dispatchers.Main) {
                     store()
                     storedListChanges++
                     onRefresh()
