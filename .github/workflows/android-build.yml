@@ -83,8 +83,11 @@ jobs:
               BLOCK=$(head -c 6000 "$RUNNER_TEMP/gradle-test.log" | tr '\n' ' ')
             fi
             echo "::error title=Unit tests failed::$BLOCK"
+            grep -E "^e: |error:" "$RUNNER_TEMP/gradle-test.log" | head -n 12 | while IFS= read -r line; do
+              echo "::error title=Test compile::${line:0:300}"
+            done
             # The tail of the log as short lines, so a crashed test JVM can still be read.
-            tail -n 400 "$RUNNER_TEMP/gradle-test.log" | grep -E "Exception|Error|FAILED|crashed|terminated|OutOfMemory|not found|did not" | tail -n 20 | while IFS= read -r line; do
+            tail -n 400 "$RUNNER_TEMP/gradle-test.log" | grep -E "Exception|Error|FAILED|crashed|terminated|OutOfMemory|not found|did not" | tail -n 8 | while IFS= read -r line; do
               echo "::error title=Test log::${line:0:300}"
             done
             find app/build/test-results -name '*.xml' -exec cat {} \; >> "$GITHUB_STEP_SUMMARY" 2>/dev/null

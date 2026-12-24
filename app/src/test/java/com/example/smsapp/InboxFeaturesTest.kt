@@ -262,6 +262,14 @@ abstract class AppTest {
         WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView).isAppearanceLightStatusBars
     }
 
+    /** Brings a palette swatch into view and chooses it. */
+    protected fun chooseSwatch(colorName: String) {
+        val swatch = rule.onNodeWithContentDescription(colorName)
+        swatch.performScrollTo()
+        swatch.performClick()
+        settle()
+    }
+
     protected fun awaitStatusIcons(light: Boolean, timeoutMs: Long = 4_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (statusIconsAreLight() != light) {
@@ -565,9 +573,7 @@ class GroupBarColourTest : AppTest() {
         openTabMenu("یک", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
-        val swatch = rule.onNodeWithContentDescription("زرشکی")
-        swatch.performScrollTo()
-        swatch.performClick()
+        chooseSwatch("زرشکی")
         settleLong()
         awaitGroupColor("یک")
         awaitStatusIcons(false)
@@ -593,9 +599,7 @@ class GroupBarColourTest : AppTest() {
         openTabMenu("دو", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
-        val swatch = rule.onNodeWithContentDescription("نعنایی")
-        swatch.performScrollTo()
-        swatch.performClick()
+        chooseSwatch("نعنایی")
         settleLong()
         awaitGroupColor("دو")
         awaitStatusIcons(true)
@@ -608,9 +612,7 @@ class GroupBarColourTest : AppTest() {
         openTabMenu("سه", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
-        val swatch = rule.onNodeWithContentDescription("نعنایی")
-        swatch.performScrollTo()
-        swatch.performClick()
+        chooseSwatch("نعنایی")
         settleLong()
         awaitGroupColor("سه")
         awaitStatusIcons(true)
