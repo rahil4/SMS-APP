@@ -262,13 +262,18 @@ abstract class AppTest {
         WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView).isAppearanceLightStatusBars
     }
 
-    /** Brings a palette swatch into view and chooses it. */
+    /** Brings a palette swatch into view and chooses it, remembering where it ended up. */
     protected fun chooseSwatch(colorName: String) {
         val swatch = rule.onNodeWithContentDescription(colorName)
         swatch.performScrollTo()
+        val node = swatch.fetchSemanticsNodes().firstOrNull()
+        swatchTrace = "bounds=${node?.boundsInRoot} dialogAfter=${shown("رنگ نوار گروه")}"
         swatch.performClick()
         settle()
+        swatchTrace += " -> dialogAfterClick=${shown("رنگ نوار گروه")}"
     }
+
+    private var swatchTrace = ""
 
     protected fun awaitStatusIcons(light: Boolean, timeoutMs: Long = 4_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -298,14 +303,18 @@ abstract class AppTest {
     }
 
     private fun storedGroupColors(): String = runCatching {
-        ConversationGroupsRepository.load(rule.activity).colors.keys.joinToString(",")
+        ConversationGroupsRepository.load(rule.activity).colors.entries
+            .joinToString(",") { (name, argb) -> "$name=0x${Integer.toHexString(argb)}" }
     }.getOrDefault("unreadable")
 
     protected fun awaitGroupColor(name: String, timeoutMs: Long = 4_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (name !in storedGroupColors()) {
             if (System.currentTimeMillis() > deadline) {
-                fail("no colour saved for «$name»; colours=${storedGroupColors()} ;; on screen: ${screenTexts()}")
+                fail(
+                    "no colour saved for «$name»; colours=${storedGroupColors()}" +
+                        " ;; swatch=$swatchTrace ;; on screen: ${screenTexts()}"
+                )
             }
             Thread.sleep(100)
             rule.waitForIdle()
