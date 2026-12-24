@@ -2,8 +2,11 @@ package com.example.smsapp
 
 import android.os.Build
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
@@ -161,6 +165,43 @@ abstract class AppTest {
         settle()
     }
 
+    /** The close button of the add-to-group screen is an icon, so it has no text. */
+    protected fun awaitIconShown(description: String, timeoutMs: Long = 6_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            if (rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()) return
+            if (System.currentTimeMillis() > deadline) {
+                fail("icon «$description» never came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
+            }
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
+    }
+
+    protected fun clickIcon(description: String) {
+        rule.onNodeWithContentDescription(description).performClick()
+        settle()
+    }
+
+    /** The address of a conversation row that is on screen right now. */
+    protected fun visibleAddress(): String {
+        val found = Regex("0912\\d+").find(screenTexts())
+        return requireNotNull(found) { "no conversation row on screen; on screen: ${screenTexts()}" }.value
+    }
+
+    /** Adds the given conversations to an existing group through the add-to-group screen. */
+    protected fun fillGroup(name: String, addresses: List<String>) {
+        openTabMenu("همه", "گروه جدید")
+        clickMenuItem("افزودن گفتگو")
+        awaitShown("$name گفتگو")
+        addresses.forEach { address ->
+            rule.onNodeWithText(address).performTouchInput { click(center) }
+            settle()
+        }
+        clickOn("افزودن")
+        settleLong()
+    }
+
     protected fun swipeList(times: Int = 1) {
         repeat(times) {
             // The tab row also scrolls, so the list cannot be found by its scroll action alone; the middle of the screen is the list.
@@ -191,6 +232,8 @@ abstract class AppTest {
         rule.onNodeWithText("نام گروه").performTextInput(name)
         settle()
         clickOn("ایجاد")
+        awaitIconShown("بستن افزودن گفتگو")
+        clickIcon("بستن افزودن گفتگو")
     }
 
     /** Opens the row's menu and picks a group (the radio list of «گروه گفتگو» or «افزودن به گروه»). */
@@ -202,10 +245,11 @@ abstract class AppTest {
     }
 
     protected fun chooseGroupInDialog(group: String) {
-        val entries = rule.onAllNodesWithContentDescription(group)
-        val count = entries.fetchSemanticsNodes().size
-        if (count == 0) fail("«$group» not in the dialog; on screen: ${screenTexts()}")
-        entries.get(count - 1).performClick()
+        val entry = rule.onAllNodes(hasAnyAncestor(isDialog()) and hasText(group))
+        if (entry.fetchSemanticsNodes().isEmpty()) {
+            fail("«$group» not in the dialog; on screen: ${screenTexts()}")
+        }
+        entry.get(0).performClick()
     }
 
     protected fun addresses(count: Int): List<String> = (1..count).map { "09120000${"%02d".format(it)}" }
@@ -225,67 +269,40 @@ class ListPositionTest : AppTest() {
     fun listReturnsToWhereItWas() {
         settleLong()
         swipeList()
-        settleLong()
-        swipeList()
-        settleLong()
-        assertShown(people[11])
-        clickOn(people[11])
-        awaitShown("پیام ${people[11]}")
+        val scrolled = screenTexts()
+        val openOn = visibleAddress()
+        clickOn(openOn)
+        awaitShown("پیام $openOn")
         goBack()
         settleLong()
-        assertShown(people[11])
-        assertGone(people[0])
+        assertEquals(scrolled, screenTexts())
     }
 
     @Test
     fun everyTabRemembersItsOwnPlace() {
         settleLong()
+        createGroup("دو")
+        fillGroup("دو", people)
         swipeList()
-        settleLong()
-        swipeList()
-        settleLong()
-        assertShown(people[11])
-        openTabMenu("اصلی", "گروه جدید")
-        closeMenu("پیام‌ها")
+        val mainPlace = screenTexts()
+        clickOn("دو")
         settleLong()
         swipeList()
-        settleLong()
-        swipeList()
-        settleLong()
+        val groupPlace = screenTexts()
         clickOn("همه")
         settleLong()
-        assertShown(people[11])
-        assertGone(people[0])
+        assertEquals(mainPlace, screenTexts())
+        clickOn("دو")
+        settleLong()
+        assertEquals(groupPlace, screenTexts())
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MultiMoveTest : AppTest() {
     private val people = addresses(3).also { seedAll(it) }
 
     private fun addGroup(name: String) {
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("گروه جدید")
-        rule.onNodeWithText("نام گروه").performTextInput(name)
-        settle()
-        clickOn("ایجاد")
-        awaitShown("بستن افزودن گفتگو")
-        clickOn("بستن افزودن گفتگو")
-        settle()
-    }
-
-    private fun fillGroup(name: String) {
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("افزودن گفتگو")
-        awaitShown("$name گفتگو")
-        people.forEach { address ->
-            rule.onNodeWithText(address).performTouchInput { click(center) }
-            settle()
-        }
-        clickOn("افزودن")
-        settleLong()
+        createGroup(name)
     }
 
     @Test
@@ -294,16 +311,19 @@ class MultiMoveTest : AppTest() {
         createGroup("دو")
         longPress(people[1])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
-        people.forEach { address ->
-            longPress(address)
-            clickMenuItem("افزودن به گروه")
-            chooseGroupInDialog("یک")
-            settleLong()
+        // The long-pressed row is already chosen; tap the other two, not it again.
+        listOf(people[0], people[2]).forEach { address ->
+            rule.onNodeWithText(address).performClick()
+            settle()
         }
+        clickOn("انتقال به گروه")
+        awaitShown("گروه 3 گفتگو")
+        chooseGroupInDialog("یک")
+        settleLong()
         clickOn("یک")
         settleLong()
         people.forEach { address -> assertShown(address) }
-        fillGroup("دو")
+        fillGroup("دو", people)
         clickOn("دو")
         settleLong()
         people.forEach { assertShown(it) }
@@ -313,7 +333,7 @@ class MultiMoveTest : AppTest() {
     fun movingOutOfAGroupAndOutOfTheArchive() {
         addGroup("یک")
         addGroup("دو")
-        fillGroup("یک")
+        fillGroup("یک", people)
         clickOn("یک")
         settleLong()
         longPress(people[0])
@@ -358,6 +378,8 @@ class MultiMoveTest : AppTest() {
         }
         clickOn("افزودن")
         settleLong()
+        awaitIconShown("بستن افزودن گفتگو")
+        clickIcon("بستن افزودن گفتگو")
         clickOn("یک")
         settleLong()
         people.forEach { assertShown(it) }
