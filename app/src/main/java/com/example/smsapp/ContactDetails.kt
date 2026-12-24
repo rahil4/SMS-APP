@@ -147,7 +147,7 @@ internal fun ContactDetails(
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 68.dp, bottom = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ContactInitials(avatarInitials(contactName), 52.dp)
+                            ContactInitials(avatarInitials(contactName), 52.dp, address)
                             ContactTitle(contactName ?: number, Modifier.padding(start = 12.dp))
                         }
                     }

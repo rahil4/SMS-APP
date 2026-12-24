@@ -61,6 +61,39 @@ class NumberDetectionTest {
     fun ordinaryTextHasNoNumbers() {
         if (detectNumbers("سلام دنیا، فردا می‌بینمت.").isNotEmpty()) fail("ordinary text should yield nothing")
     }
+
+    @Test
+    fun anIbanIsFoundAsOneNumberAndCopiedWhole() {
+        val hits = detectNumbers("شماره شبا: IR57 6037 9912 3456 7893 1234 56")
+        assertEquals(1, hits.size)
+        val iban = hits[0].number
+        assertEquals(DetectedNumber.Kind.Iban, iban.kind)
+        assertEquals("IR57 6037 9912 3456 7893 1234 56", iban.raw)
+        assertEquals("IR576037991234567893123456", iban.pasteText)
+    }
+
+    @Test
+    fun anIbanWrittenWithoutSpacesIsAlsoFound() {
+        val hits = detectNumbers("IR576037991234567893123456")
+        assertEquals(1, hits.size)
+        assertEquals(DetectedNumber.Kind.Iban, hits[0].number.kind)
+    }
+
+    @Test
+    fun anIbanHidesTheCardInsideIt() {
+        // The middle of this IBAN is a perfectly valid card number; the IBAN as a whole still wins.
+        val hits = detectNumbers("IR57 6037 9912 3456 7893 1234 56")
+        assertEquals(1, hits.size)
+        assertEquals(DetectedNumber.Kind.Iban, hits[0].number.kind)
+    }
+
+    @Test
+    fun anIbanWithWrongCheckDigitsFallsBackToTheCardInside() {
+        // IR00… fails the check, so it is not an IBAN; the sixteen digits in the middle are still a valid card.
+        val hits = detectNumbers("IR00 6037 9912 3456 7893 1234 56")
+        assertEquals(1, hits.size)
+        assertEquals(DetectedNumber.Kind.Card, hits[0].number.kind)
+    }
 }
 
 /** The two actions on screen: a card copies at once, a phone offers the call and the copy. */
@@ -70,6 +103,7 @@ class NumberDetectionTest {
 class MessageNumberUiTest : AppTest() {
     private val cardAddress = addresses(1).first().also { world.seed(it, "6037 9912 3456 7893") }
     private val phoneAddress = addresses(2).last().also { world.seed(it, "09121234567") }
+    private val ibanAddress = addresses(3).last().also { world.seed(it, "IR57 6037 9912 3456 7893 1234 56") }
 
     @Test
     fun tappingACardNumberCopiesIt() {
@@ -107,6 +141,19 @@ class MessageNumberUiTest : AppTest() {
         val started = shadowOf(rule.activity).nextStartedActivity
         if (started?.action != Intent.ACTION_DIAL || started.data?.toString() != "tel:09121234567") {
             fail("dial intent was $started; on screen: ${screenTexts()}")
+        }
+        goBack()
+    }
+
+    @Test
+    fun tappingAnIbanCopiesIt() {
+        settle()
+        clickOn(ibanAddress)
+        rule.onNodeWithText("IR57 6037 9912 3456 7893 1234 56").performClick()
+        settle()
+        val toast = ShadowToast.getTextOfLatestToast()
+        if (toast != "شماره شبا کپی شد.") {
+            fail("IBAN copy toast was «$toast»; on screen: ${screenTexts()}")
         }
         goBack()
     }

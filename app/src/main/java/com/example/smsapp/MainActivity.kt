@@ -999,6 +999,7 @@ private fun SmsApp(
                             initials = avatarInitials(if (openAddress != null) threadContactName else recipient?.name),
                             color = headerColor,
                             onBack = ::handleAppBack,
+                            address = openAddress,
                             onShowDetails = if (openAddress == null) {
                                 null
                             } else {
@@ -2313,6 +2314,9 @@ private fun ContactAvatar(
 ) {
     val context = LocalContext.current
     val color = remember(address) { ContactPreferences.color(context, address) }
+    val photo by produceState<Bitmap?>(initialValue = null, address) {
+        value = withContext(Dispatchers.IO) { loadContactPhoto(context, address) }
+    }
     Box(
         modifier = modifier
             .clip(CircleShape)
@@ -2320,12 +2324,23 @@ private fun ContactAvatar(
             .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = if (selected) "✓" else avatarInitials(displayName),
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 19.sp,
-        )
+        val picture = photo
+        if (picture != null && !selected) {
+            // The picture fills the circle; the coloured initials stay behind it for when there is none.
+            Image(
+                bitmap = picture.asImageBitmap(),
+                contentDescription = displayName ?: address,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Text(
+                text = if (selected) "✓" else avatarInitials(displayName),
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 19.sp,
+            )
+        }
     }
 }
 
