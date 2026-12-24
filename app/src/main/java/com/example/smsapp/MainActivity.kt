@@ -2618,6 +2618,29 @@ internal fun ArchiveGlyph(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
+/** The tray messages land in: the main tab's face now that its words are gone. */
+@Composable
+internal fun InboxGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val top = size.height * 0.24f
+        val lip = size.height * 0.58f
+        val bottom = size.height * 0.80f
+        val left = size.width * 0.14f
+        val right = size.width * 0.86f
+        // The tray's outline, with the opening dipped into its top edge.
+        drawLine(tint, Offset(left, top), Offset(size.width * 0.40f, top), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.40f, top), Offset(size.width * 0.50f, size.height * 0.42f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.50f, size.height * 0.42f), Offset(size.width * 0.60f, top), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.60f, top), Offset(right, top), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(right, top), Offset(right, bottom), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(right, bottom), Offset(left, bottom), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(left, bottom), Offset(left, top), stroke, StrokeCap.Round)
+        // The front lip, below the dip.
+        drawLine(tint, Offset(left, lip), Offset(right, lip), stroke, StrokeCap.Round)
+    }
+}
+
 @Composable
 private fun TrashGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {

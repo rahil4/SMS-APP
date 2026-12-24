@@ -166,6 +166,12 @@ internal fun InboxTabs(
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 4.dp)) {
             LabelTab(
                 label = if (groups.isMainWithoutGroups) "اصلی" else "همه",
+                icon = {
+                    InboxGlyph(
+                        tint = tabColor(selected == InboxTab.Main, contentColor),
+                        modifier = Modifier.size(21.dp),
+                    )
+                },
                 unreadCount = unreadCounts[InboxTab.Main] ?: 0,
                 isSelected = selected == InboxTab.Main,
                 isEnabled = isEnabled,
@@ -335,6 +341,8 @@ private fun LabelTab(
     onSelect: () -> Unit,
     isMuted: Boolean = false,
     position: Int = 0,
+    /** When the tab wears a picture instead of its words, the words become its name for screen readers. */
+    icon: (@Composable () -> Unit)? = null,
     menu: @Composable (close: () -> Unit) -> Unit,
 ) {
     var isMenuOpen by remember { mutableStateOf(false) }
@@ -354,15 +362,19 @@ private fun LabelTab(
             onClickLabel = if (isSelected) "بازکردن منو" else null,
             contentColor = contentColor,
         ) {
-            Text(
-                label,
-                modifier = Modifier.widthIn(max = 140.dp),
-                color = tabColor(isSelected, contentColor),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (icon != null) {
+                Box(Modifier.semantics { contentDescription = label }) { icon() }
+            } else {
+                Text(
+                    label,
+                    modifier = Modifier.widthIn(max = 140.dp),
+                    color = tabColor(isSelected, contentColor),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (unreadCount > 0) UnreadBadge(unreadCount, isMuted, Modifier.padding(start = 5.dp))
             if (isSelected) Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp), tint = contentColor)
         }
