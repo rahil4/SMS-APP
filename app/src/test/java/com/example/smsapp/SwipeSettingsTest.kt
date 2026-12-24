@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import org.junit.Assert.fail
@@ -50,9 +51,11 @@ class SwipeSettingsTest : AppTest() {
         settle()
         // A pull of sixty pixels: the bar of the default right side appears, but nothing runs.
         rule.onNodeWithText(address).performTouchInput {
-            down(center)
-            moveTo(Offset(center.x + 60f, center.y), durationMillis = 300)
-            up()
+            swipe(
+                start = Offset(left + 20f, centerY),
+                end = Offset(left + 80f, centerY),
+                durationMillis = 400,
+            )
         }
         settle()
         assertShown(address)
