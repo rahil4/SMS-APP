@@ -564,7 +564,8 @@ private fun Context.copyNumber(digits: String) {
 
 private fun withLinks(body: String): AnnotatedString {
     val spannable = SpannableString(body)
-    if (!Linkify.addLinks(spannable, Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES)) return AnnotatedString(body)
+    // No early return: a message without a link may still hold a number worth tapping.
+    Linkify.addLinks(spannable, Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES)
     return buildAnnotatedString {
         append(body)
         spannable.getSpans(0, body.length, URLSpan::class.java).forEach { span ->
