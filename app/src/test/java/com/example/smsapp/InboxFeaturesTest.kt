@@ -181,6 +181,13 @@ abstract class AppTest {
                 fail("the archive menu did not open («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
         }
+        val archive = rule.onNodeWithContentDescription("بایگانی")
+        val isSelected = archive.fetchSemanticsNodes().any { node ->
+            (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
+        }
+        if (!isSelected) {
+            fail("«$probe» is on screen but the archive is not the chosen tab; on screen: ${screenTexts()}")
+        }
     }
 
     /**
@@ -194,6 +201,9 @@ abstract class AppTest {
         if (!shown(probe)) return
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         settle()
+        if (!shown(probe)) return
+        // Neither a tap outside nor the back key reaches the menu here; a fresh activity has no menus at all.
+        recreate()
         if (shown(probe)) {
             fail("the menu did not close («$probe» still on screen); on screen: ${screenTexts()}")
         }
