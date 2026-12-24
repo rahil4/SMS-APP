@@ -142,13 +142,13 @@ private class FakeSmsProvider(private val rows: MutableList<MutableMap<String, A
     }
 
     private fun compareCells(left: Any?, right: Any?): Int {
-        val leftNumber = left.toLongOrNull()
-        val rightNumber = right.toLongOrNull()
+        val leftNumber = left.asLong()
+        val rightNumber = right.asLong()
         return if (leftNumber != null && rightNumber != null) leftNumber.compareTo(rightNumber)
         else (left?.toString() ?: "").compareTo(right?.toString() ?: "")
     }
 
-    private fun Any?.toLongOrNull(): Long? = when (this) {
+    private fun Any?.asLong(): Long? = when (this) {
         is Long -> this
         is Int -> this.toLong()
         is String -> this.toLongOrNull()
@@ -212,15 +212,15 @@ private object Sql {
     }
 
     private fun same(left: Any?, right: Any?): Boolean {
-        val leftNumber = left.toLongOrNull()
-        val rightNumber = right.toLongOrNull()
+        val leftNumber = left.asLong()
+        val rightNumber = right.asLong()
         return if (leftNumber != null && rightNumber != null) leftNumber == rightNumber
         else left?.toString() == right?.toString()
     }
 
     private fun compare(left: Any?, right: Any?, op: String): Boolean {
-        val leftNumber = left.toLongOrNull()
-        val rightNumber = right.toLongOrNull()
+        val leftNumber = left.asLong()
+        val rightNumber = right.asLong()
         val order = if (leftNumber != null && rightNumber != null) leftNumber.compareTo(rightNumber)
         else (left?.toString() ?: "").compareTo(right?.toString() ?: "")
         return when (op) {
@@ -234,7 +234,7 @@ private object Sql {
         }
     }
 
-    private fun Any?.toLongOrNull(): Long? = when (this) {
+    private fun Any?.asLong(): Long? = when (this) {
         is Long -> this
         is Int -> this.toLong()
         is String -> this.toLongOrNull()

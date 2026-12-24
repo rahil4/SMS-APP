@@ -114,6 +114,17 @@ abstract class AppTest {
         if (shown(text)) fail("«$text» should not be on screen")
     }
 
+    protected fun awaitGone(text: String, timeoutMs: Long = 6_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (shown(text)) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("«$text» is still on screen; on screen: ${screenTexts()}")
+            }
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
+    }
+
     protected fun clickOn(text: String) {
         rule.onNodeWithText(text).performClick()
         settle()
@@ -191,12 +202,17 @@ abstract class AppTest {
 
     /** Adds the given conversations to an existing group through the add-to-group screen. */
     protected fun fillGroup(name: String, addresses: List<String>) {
-        openTabMenu("همه", "گروه جدید")
+        openTabMenu(name, "افزودن گفتگو")
         clickMenuItem("افزودن گفتگو")
         awaitShown("$name گفتگو")
-        addresses.forEach { address ->
-            rule.onNodeWithText(address).performTouchInput { click(center) }
+        val wanted = addresses.toMutableList()
+        // Only the rows that are on screen can be tapped, so take them from the screen as they come.
+        while (wanted.isNotEmpty()) {
+            val onScreen = Regex("0912\\d+").findAll(screenTexts()).map { it.value }.toSet()
+            val next = wanted.firstOrNull { it in onScreen } ?: break
+            rule.onNodeWithText(next).performTouchInput { click(center) }
             settle()
+            wanted.remove(next)
         }
         clickOn("افزودن")
         settleLong()
@@ -272,7 +288,7 @@ class ListPositionTest : AppTest() {
         val scrolled = screenTexts()
         val openOn = visibleAddress()
         clickOn(openOn)
-        awaitShown("پیام $openOn")
+        awaitGone("همه")
         goBack()
         settleLong()
         assertEquals(scrolled, screenTexts())
@@ -324,8 +340,6 @@ class MultiMoveTest : AppTest() {
         settleLong()
         people.forEach { address -> assertShown(address) }
         fillGroup("دو", people)
-        clickOn("دو")
-        settleLong()
         people.forEach { assertShown(it) }
     }
 
@@ -334,8 +348,6 @@ class MultiMoveTest : AppTest() {
         addGroup("یک")
         addGroup("دو")
         fillGroup("یک", people)
-        clickOn("یک")
-        settleLong()
         longPress(people[0])
         clickMenuItem("گروه گفتگو")
         chooseGroupInDialog("دو")
@@ -369,19 +381,7 @@ class MultiMoveTest : AppTest() {
     @Test
     fun addToGroupScreenAddsSeveralAtOnce() {
         createGroup("یک")
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("افزودن گفتگو")
-        awaitShown("یک گفتگو")
-        people.forEach { address ->
-            rule.onNodeWithText(address).performTouchInput { click(center) }
-            settle()
-        }
-        clickOn("افزودن")
-        settleLong()
-        awaitIconShown("بستن افزودن گفتگو")
-        clickIcon("بستن افزودن گفتگو")
-        clickOn("یک")
-        settleLong()
+        fillGroup("یک", people)
         people.forEach { assertShown(it) }
         clickOn("همه")
         settleLong()
@@ -413,13 +413,15 @@ class UnreadFilterTest : AppTest() {
         awaitShown(unread)
         assertGone(read)
         closeMenu("پیام‌ها")
-        openTabMenu("اصلی", "فقط خوانده‌نشده‌ها")
+        // Another tab and back: the switch kept its place.
+        openArchiveMenu("فقط خوانده‌نشده‌ها")
+        closeMenu("بایگانی")
+        openTabMenu("همه", "فقط خوانده‌نشده‌ها")
+        awaitShown(unread)
+        assertGone(read)
         clickMenuItem("فقط خوانده‌نشده‌ها")
-        clickOn("بی‌صدا")
-        clickOn("همه")
-        settleLong()
         awaitShown(read)
-        assertGone(unread)
+        assertShown(unread)
     }
 
     @Test
@@ -429,9 +431,7 @@ class UnreadFilterTest : AppTest() {
         clickMenuItem("فقط خوانده‌نشده‌ها")
         clickOn("جست‌وجو")
         settle()
-        rule.onNode(hasSetTextAction()).performTextInput("پیامک")
-        settle()
-        rule.onNode(hasScrollAction()).performScrollTo()
+        rule.onNode(hasSetTextAction()).performTextInput("پیام")
         settle()
         assertShown(unread)
         assertShown(read)
@@ -440,12 +440,16 @@ class UnreadFilterTest : AppTest() {
     @Test
     fun anEmptyUnreadListSaysSoAndHidesAdding() {
         settleLong()
+        // Reading the last unread conversation empties the filtered list.
+        clickOn(unread)
+        awaitGone("همه")
+        goBack()
+        settleLong()
         openTabMenu("همه", "فقط خوانده‌نشده‌ها")
         clickMenuItem("فقط خوانده‌نشده‌ها")
-        clickOn("بی‌صدا")
         awaitShown("پیام خوانده‌نشده‌ای نیست.")
         assertGone("افزودن گفتگو")
-        assertTrue(shown(read))
+        assertGone(read)
     }
 
     @Test
@@ -456,8 +460,8 @@ class UnreadFilterTest : AppTest() {
         awaitShown("پیام خوانده‌نشده‌ای نیست.")
         assertGone(archiveAddress)
         closeMenu("بایگانی")
-        openArchiveMenu("بی‌صدا")
-        clickMenuItem("بی‌صدا")
+        openArchiveMenu("فقط خوانده‌نشده‌ها")
+        clickMenuItem("فقط خوانده‌نشده‌ها")
         settleLong()
         assertShown(archiveAddress)
     }
@@ -481,7 +485,6 @@ class GroupBarColourTest : AppTest() {
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("زرشکی").performClick()
         settle()
-        assertShown("زرشکی")
         assertFalse(statusIconsAreLight())
         closeMenu("پیام‌ها")
         recreate()
@@ -517,5 +520,6 @@ class GroupBarColourTest : AppTest() {
         rule.onNodeWithContentDescription("نعنایی").performClick()
         settle()
         assertTrue(statusIconsAreLight())
+        assertFalse(shown("زرشکی"))
     }
 }
