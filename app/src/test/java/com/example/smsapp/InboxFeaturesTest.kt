@@ -258,6 +258,19 @@ abstract class AppTest {
         WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView).isAppearanceLightStatusBars
     }
 
+    protected fun awaitStatusIcons(light: Boolean, timeoutMs: Long = 4_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (statusIconsAreLight() != light) {
+            if (System.currentTimeMillis() > deadline) {
+                fail(
+                    "status icons should be ${if (light) "light" else "dark"}; on screen: ${screenTexts()}"
+                )
+            }
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
+    }
+
     protected fun createGroup(name: String) {
         openTabMenu("همه", "گروه جدید")
         clickMenuItem("گروه جدید")
@@ -315,6 +328,8 @@ class ListPositionTest : AppTest() {
         settleLong()
         createGroup("دو")
         fillGroup("دو", people)
+        clickOn("همه")
+        settleLong()
         swipeList()
         val mainPlace = screenTexts()
         clickOn("دو")
@@ -513,13 +528,13 @@ class GroupBarColourTest : AppTest() {
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("زرشکی").performClick()
         settleLong()
-        assertFalse("status icons should stay dark on زرشکی; on screen: ${screenTexts()}", statusIconsAreLight())
+        awaitStatusIcons(false)
         closeMenu("پیام‌ها")
         recreate()
         settleLong()
         openTabMenu("یک", "رنگ نوار")
         closeMenu("پیام‌ها")
-        assertFalse("زرشکی should be remembered after recreate; on screen: ${screenTexts()}", statusIconsAreLight())
+        awaitStatusIcons(false)
         createGroup("دو")
         openTabMenu("یک", "تغییر نام")
         clickMenuItem("تغییر نام")
@@ -532,13 +547,13 @@ class GroupBarColourTest : AppTest() {
         settleLong()
         openTabMenu("سه", "رنگ نوار")
         closeMenu("پیام‌ها")
-        assertFalse("the rename should carry the colour; on screen: ${screenTexts()}", statusIconsAreLight())
+        awaitStatusIcons(false)
         openTabMenu("دو", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("نعنایی").performClick()
         settleLong()
-        assertTrue("نعنایی should light the status icons; on screen: ${screenTexts()}", statusIconsAreLight())
+        awaitStatusIcons(true)
         closeMenu("پیام‌ها")
         openTabMenu("دو", "حذف گروه")
         clickMenuItem("حذف گروه")
@@ -550,7 +565,7 @@ class GroupBarColourTest : AppTest() {
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("نعنایی").performClick()
         settleLong()
-        assertTrue("the new colour should light the status icons; on screen: ${screenTexts()}", statusIconsAreLight())
+        awaitStatusIcons(true)
         assertFalse(shown("زرشکی"))
     }
 }
