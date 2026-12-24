@@ -160,7 +160,16 @@ abstract class AppTest {
                 fail("the menu of «$tab» did not open («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
         }
+        // The words of the probe can also come from a menu left open by an earlier step, on another tab.
+        if (!tabIsSelected(tab)) {
+            fail("«$probe» is on screen but «$tab» is not the chosen tab; on screen: ${screenTexts()}")
+        }
     }
+
+    protected fun tabIsSelected(name: String): Boolean =
+        rule.onAllNodes(hasText(name)).fetchSemanticsNodes().any { node ->
+            (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
+        }
 
     protected fun openArchiveMenu(probe: String) {
         rule.onNodeWithContentDescription("بایگانی").performClick()
@@ -174,13 +183,19 @@ abstract class AppTest {
         }
     }
 
-    /** A tap on the title is outside the menu, so only the menu closes; tapped again until the menu's words are gone. */
+    /**
+     * Closes an open menu: first a tap on the title, which is outside the menu, then the back key. A menu that stays open would
+     * hand its items to the next step, so this fails instead of walking away from it.
+     */
     protected fun closeMenu(title: String = "پیام‌ها", probe: String? = null) {
-        val deadline = System.currentTimeMillis() + 2_500
-        while (true) {
-            rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
-            settle()
-            if (probe == null || !shown(probe) || System.currentTimeMillis() > deadline) return
+        if (probe == null || !shown(probe)) return
+        rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
+        settle()
+        if (!shown(probe)) return
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        if (shown(probe)) {
+            fail("the menu did not close («$probe» still on screen); on screen: ${screenTexts()}")
         }
     }
 
@@ -321,11 +336,7 @@ abstract class AppTest {
         }
     }
 
-    private fun selectedTabNames(): String = listOf("همه", "سه", "دو").filter { name ->
-        rule.onAllNodes(hasText(name)).fetchSemanticsNodes().any { node ->
-            (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
-        }
-    }.joinToString(",")
+    private fun selectedTabNames(): String = listOf("همه", "سه", "دو").filter { tabIsSelected(it) }.joinToString(",")
 
     protected fun createGroup(name: String) {
         openTabMenu("همه", "گروه جدید")
