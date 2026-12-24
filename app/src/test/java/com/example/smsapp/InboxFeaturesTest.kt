@@ -174,10 +174,14 @@ abstract class AppTest {
         }
     }
 
-    /** A tap on the title is outside the menu, so only the menu closes. */
-    protected fun closeMenu(title: String = "پیام‌ها") {
-        rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
-        settle()
+    /** A tap on the title is outside the menu, so only the menu closes; tapped again until the menu's words are gone. */
+    protected fun closeMenu(title: String = "پیام‌ها", probe: String? = null) {
+        val deadline = System.currentTimeMillis() + 2_500
+        while (true) {
+            rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
+            settle()
+            if (probe == null || !shown(probe) || System.currentTimeMillis() > deadline) return
+        }
     }
 
     /** The close button of the add-to-group screen is an icon, so it has no text. */
@@ -288,6 +292,17 @@ abstract class AppTest {
     private fun storedGroupColors(): String = runCatching {
         ConversationGroupsRepository.load(rule.activity).colors.keys.joinToString(",")
     }.getOrDefault("unreadable")
+
+    protected fun awaitGroupColor(name: String, timeoutMs: Long = 4_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (name !in storedGroupColors()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("no colour saved for «$name»; colours=${storedGroupColors()} ;; on screen: ${screenTexts()}")
+            }
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
+    }
 
     private fun selectedTabNames(): String = listOf("همه", "سه", "دو").filter { name ->
         rule.onAllNodes(hasText(name)).fetchSemanticsNodes().any { node ->
@@ -476,10 +491,10 @@ class UnreadFilterTest : AppTest() {
         clickMenuItem("فقط خوانده‌نشده‌ها")
         awaitShown(unread)
         assertGone(read)
-        closeMenu("پیام‌ها")
+        closeMenu("پیام‌ها", "فقط خوانده‌نشده‌ها")
         // Another tab and back: the switch kept its place.
         openArchiveMenu("فقط خوانده‌نشده‌ها")
-        closeMenu("بایگانی")
+        closeMenu("بایگانی", "فقط خوانده‌نشده‌ها")
         openTabMenu("همه", "فقط خوانده‌نشده‌ها")
         awaitShown(unread)
         assertGone(read)
@@ -526,7 +541,7 @@ class UnreadFilterTest : AppTest() {
         clickMenuItem("فقط خوانده‌نشده‌ها")
         awaitShown("پیام خوانده‌نشده‌ای نیست.")
         assertGone(archiveAddress)
-        closeMenu("بایگانی")
+        closeMenu("بایگانی", "فقط خوانده‌نشده‌ها")
         openArchiveMenu("فقط خوانده‌نشده‌ها")
         clickMenuItem("فقط خوانده‌نشده‌ها")
         settleLong()
@@ -552,12 +567,13 @@ class GroupBarColourTest : AppTest() {
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("زرشکی").performClick()
         settleLong()
+        awaitGroupColor("یک")
         awaitStatusIcons(false)
-        closeMenu("پیام‌ها")
+        closeMenu("پیام‌ها", "رنگ نوار")
         recreate()
         settleLong()
         openTabMenu("یک", "رنگ نوار")
-        closeMenu("پیام‌ها")
+        closeMenu("پیام‌ها", "رنگ نوار")
         awaitStatusIcons(false)
         createGroup("دو")
         openTabMenu("یک", "تغییر نام")
@@ -570,25 +586,27 @@ class GroupBarColourTest : AppTest() {
         clickOn("ذخیره")
         settleLong()
         openTabMenu("سه", "رنگ نوار")
-        closeMenu("پیام‌ها")
+        closeMenu("پیام‌ها", "رنگ نوار")
         awaitStatusIcons(false)
         openTabMenu("دو", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("نعنایی").performClick()
         settleLong()
+        awaitGroupColor("دو")
         awaitStatusIcons(true)
-        closeMenu("پیام‌ها")
+        closeMenu("پیام‌ها", "رنگ نوار")
         openTabMenu("دو", "حذف گروه")
         clickMenuItem("حذف گروه")
         settle()
         clickOn("حذف گروه")
         settleLong()
-        openTabMenu("یک", "رنگ نوار")
+        openTabMenu("سه", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("نعنایی").performClick()
         settleLong()
+        awaitGroupColor("سه")
         awaitStatusIcons(true)
         assertFalse(shown("زرشکی"))
     }
