@@ -263,13 +263,37 @@ abstract class AppTest {
         while (statusIconsAreLight() != light) {
             if (System.currentTimeMillis() > deadline) {
                 fail(
-                    "status icons should be ${if (light) "light" else "dark"}; on screen: ${screenTexts()}"
+                    "status icons should be ${if (light) "light" else "dark"}" +
+                        " ;; flagRoundtrip=${flagRoundtrip()}" +
+                        " ;; groupColors=${storedGroupColors()}" +
+                        " ;; selectedTabs=${selectedTabNames()}" +
+                        " ;; on screen: ${screenTexts()}"
                 )
             }
             Thread.sleep(100)
             rule.waitForIdle()
         }
     }
+
+    /** Whether the window flag can be set and read back at all under this test environment. */
+    private fun flagRoundtrip(): String = rule.runOnIdle {
+        val controller = WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView)
+        val before = controller.isAppearanceLightStatusBars
+        controller.isAppearanceLightStatusBars = true
+        val readsBack = controller.isAppearanceLightStatusBars
+        controller.isAppearanceLightStatusBars = before
+        "before=$before readsBack=$readsBack"
+    }
+
+    private fun storedGroupColors(): String = runCatching {
+        ConversationGroupsRepository.load(rule.activity).colors.keys.joinToString(",")
+    }.getOrDefault("unreadable")
+
+    private fun selectedTabNames(): String = listOf("همه", "سه", "دو").filter { name ->
+        rule.onAllNodes(hasText(name)).fetchSemanticsNodes().any { node ->
+            (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
+        }
+    }.joinToString(",")
 
     protected fun createGroup(name: String) {
         openTabMenu("همه", "گروه جدید")
