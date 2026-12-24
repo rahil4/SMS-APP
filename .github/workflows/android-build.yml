@@ -76,15 +76,13 @@ jobs:
           gradle :app:testDebugUnitTest --stacktrace --console=plain > "$RUNNER_TEMP/gradle-test.log" 2>&1
           result=$?
           if [ "$result" -ne 0 ]; then
+            # The failing tests come first: a step may only write fifty annotations.
+            python3 scripts/test-failures.py | head -n 44
             BLOCK=$(sed -n '/What went wrong:/,/^\* Try:/p' "$RUNNER_TEMP/gradle-test.log" | head -c 6000 | tr '\n' ' ')
             if [ -z "$BLOCK" ]; then
               BLOCK=$(head -c 6000 "$RUNNER_TEMP/gradle-test.log" | tr '\n' ' ')
             fi
             echo "::error title=Unit tests failed::$BLOCK"
-            grep -A 30 -E '(^e: |error:|What went wrong:|FAILURE:|Could not |^ *>)' "$RUNNER_TEMP/gradle-test.log" | head -n 120 | while IFS= read -r line; do
-              echo "::error::$line"
-            done
-            python3 scripts/test-failures.py | head -n 40
             find app/build/test-results -name '*.xml' -exec cat {} \; >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
             head -c 200000 "$RUNNER_TEMP/gradle-test.log" >> "$GITHUB_STEP_SUMMARY"
           fi
