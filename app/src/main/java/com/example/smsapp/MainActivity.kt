@@ -491,6 +491,9 @@ private fun SmsApp(
             // What the far ends of a conversation swipe do; the settings change it on this device.
             var swipeRightAction by remember { mutableStateOf(SwipePreferences.dragRight(context)) }
             var swipeLeftAction by remember { mutableStateOf(SwipePreferences.dragLeft(context)) }
+            // The stored calendar, back at every launch; tests clear the preferences before each one.
+            remember { DateCalendarStore.load(context) }
+            val dateCalendar = DateCalendarStore.calendar.value
             var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
@@ -1312,6 +1315,8 @@ private fun SmsApp(
                                     swipeLeftAction = action
                                 }
                             },
+                            dateCalendar = dateCalendar,
+                            onDateCalendarChange = { DateCalendarStore.set(context, it) },
                             modifier = Modifier.fillMaxSize().padding(padding),
                         )
                     }
@@ -2120,10 +2125,13 @@ private fun SettingsScreen(
     swipeRightAction: SwipeAction,
     swipeLeftAction: SwipeAction,
     onSwipeActionChange: (right: Boolean, action: SwipeAction) -> Unit,
+    dateCalendar: DateCalendar,
+    onDateCalendarChange: (DateCalendar) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Which side is being re-chosen: the right one, the left one, or neither while no dialog is open.
     var choosingSide by remember { mutableStateOf<Boolean?>(null) }
+    var choosingCalendar by remember { mutableStateOf(false) }
     val status = when {
         isCheckingUpdate -> "در حال بررسی نسخه‌های جدید…"
         availableUpdate != null -> "نسخهٔ ${availableUpdate.versionName} برای نصب موجود است."
@@ -2151,6 +2159,16 @@ private fun SettingsScreen(
                 SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
                 SettingRow("کشیدن به چپ", swipeLeftAction.label) { choosingSide = false }
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("نمایش تاریخ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                SettingRow("تقویم", dateCalendar.label) { choosingCalendar = true }
             }
         }
         Card(
@@ -2230,6 +2248,36 @@ private fun SettingsScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { choosingSide = null }) { Text("لغو") }
+            },
+        )
+    }
+
+    if (choosingCalendar) {
+        AlertDialog(
+            onDismissRequest = { choosingCalendar = false },
+            title = { Text("تقویم") },
+            text = {
+                Column {
+                    DateCalendar.values().forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.RadioButton) {
+                                    onDateCalendarChange(option)
+                                    choosingCalendar = false
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = dateCalendar == option, onClick = null)
+                            Text(option.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { choosingCalendar = false }) { Text("لغو") }
             },
         )
     }
@@ -2966,8 +3014,13 @@ private fun formatConversationTime(timestamp: Long): String {
     val isToday = messageDate.get(java.util.Calendar.ERA) == today.get(java.util.Calendar.ERA) &&
         messageDate.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) &&
         messageDate.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
-    return if (isToday) formatTime(timestamp)
-    else DateFormat.getDateInstance(DateFormat.SHORT).format(Date(timestamp))
+    return when {
+        isToday -> formatTime(timestamp)
+        DateCalendarStore.calendar.value == DateCalendar.Jalali -> formatJalaliDate(timestamp)
+        else -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(timestamp))
+    }
 }
 
-internal fun formatTime(timestamp: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timestamp))
+internal fun formatTime(timestamp: Long): String =
+    if (DateCalendarStore.calendar.value == DateCalendar.Jalali) formatJalaliTime(timestamp)
+    else DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timestamp))
