@@ -375,6 +375,7 @@ private fun MessageList(
     onLongPressMessage: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val listState = rememberSaveable(address, saver = LazyListState.Saver) { LazyListState() }
     val datedIds = remember(messages) { messagesWithDateLine(messages) }
     var tappedIds by remember(address) { mutableStateOf(emptySet<Long>()) }
@@ -391,7 +392,7 @@ private fun MessageList(
 
     // Reversed, so a conversation opens at its newest message without scrolling through all of it.
     LazyColumn(
-        modifier = modifier,
+        modifier = modifier.pinchToZoomFont(context),
         state = listState,
         reverseLayout = true,
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 14.dp),
@@ -544,7 +545,7 @@ private fun MessageBubble(
                 onLongClick = onLongPress,
             )
             .padding(start = startPadding, top = 5.dp, end = endPadding, bottom = 5.dp),
-        style = MessageTextStyle,
+        style = MessageTextStyle.copy(fontSize = MessageTextStyle.fontSize * FontZoom.scale.value),
         onTextLayout = { textLayout = it },
     )
 
