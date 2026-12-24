@@ -51,7 +51,13 @@ abstract class AppTest {
     /** Everything with text on the screen, for the message of a failure. */
     protected fun screenTexts(): String = rule.onAllNodesWithText("", substring = true)
         .fetchSemanticsNodes()
-        .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" | ") { it.text } }
+        .mapNotNull { node ->
+            if (SemanticsProperties.Text in node.config) {
+                node.config[SemanticsProperties.Text].joinToString(" | ") { it.text }
+            } else {
+                null
+            }
+        }
         .distinct()
         .joinToString(" ;; ")
 
