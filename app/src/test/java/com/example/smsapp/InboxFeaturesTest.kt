@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -132,7 +133,9 @@ abstract class AppTest {
 
     /** A tap on a menu item, which may have to be scrolled into the menu first. */
     protected fun clickMenuItem(text: String) {
-        val item = rule.onNodeWithText(text)
+        // The same words can sit behind the menu as a button, so prefer the one inside a popup or dialog.
+        val scoped = rule.onAllNodes((hasAnyAncestor(isPopup()) or hasAnyAncestor(isDialog())) and hasText(text))
+        val item = if (scoped.fetchSemanticsNodes().isNotEmpty()) scoped.get(0) else rule.onNodeWithText(text)
         try {
             item.performScrollTo()
         } catch (_: Throwable) {
@@ -314,6 +317,9 @@ class ListPositionTest : AppTest() {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MultiMoveTest : AppTest() {
     private val people = addresses(3).also { seedAll(it) }
 
@@ -495,8 +501,10 @@ class GroupBarColourTest : AppTest() {
         createGroup("دو")
         openTabMenu("یک", "تغییر نام")
         clickMenuItem("تغییر نام")
-        rule.onNodeWithText("تغییر نام گروه").performTextClearance()
-        rule.onNodeWithText("تغییر نام گروه").performTextInput("سه")
+        awaitShown("تغییر نام گروه")
+        val nameField = rule.onAllNodes(hasAnyAncestor(isDialog()) and hasText("یک"))
+        nameField.get(0).performTextClearance()
+        nameField.get(0).performTextInput("سه")
         clickOn("ذخیره")
         settleLong()
         openTabMenu("سه", "رنگ نوار")
