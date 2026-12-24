@@ -92,13 +92,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1088,7 +1088,7 @@ private fun SmsApp(
                                     style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
-                                showSettings -> Text("تنظیمات", fontWeight = FontWeight.Bold)
+                                showSettings -> Text("تنظیمات")
                                 else -> Text(
                                     // The archive's tab shows no name.
                                     if (selectedTab == InboxTab.Archive) "بایگانی" else "پیام‌ها",
@@ -1109,7 +1109,9 @@ private fun SmsApp(
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
                             } else if (showSettings || showTrash) {
-                                TopBarButton("بازگشت", onClick = ::handleAppBack)
+                                IconButton(onClick = ::handleAppBack) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                                }
                             }
                         },
                         actions = {
@@ -1175,7 +1177,6 @@ private fun SmsApp(
                                     ) {
                                         DropdownMenuItem(
                                             text = { Text(if (showTrash) "بازگشت به صندوق پیام‌ها" else "سطل بازیافت") },
-                                            leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
                                             onClick = {
                                                 showInboxMenu = false
                                                 closeSearch()
@@ -1185,7 +1186,6 @@ private fun SmsApp(
                                         )
                                         DropdownMenuItem(
                                             text = { Text("تنظیمات") },
-                                            leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                                             onClick = {
                                                 showInboxMenu = false
                                                 closeSearch()
@@ -2142,85 +2142,55 @@ private fun SettingsScreen(
         else -> "وضعیت هنوز بررسی نشده است."
     }
 
-    Column(
-        modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // One card per subject: its title on top, its rows underneath.
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("کشیدن ردیف گفتگو", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "کشیدن کوتاه فقط دکمه را نشان می‌دهد؛ کشیدن بیشتر همان‌جا انجام می‌شود.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
-                SettingRow("کشیدن به چپ", swipeLeftAction.label) { choosingSide = false }
-            }
-        }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("نمایش تاریخ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                SettingRow("تقویم", dateCalendar.label) { choosingCalendar = true }
-            }
-        }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("به‌روزرسانی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+    // A plain preference list: a small grey heading per subject, full-width
+    // rows under it, a hairline between rows — no cards, no paragraphs.
+    Column(modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+        SectionHeader("کشیدن ردیف گفتگو")
+        SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
+        SettingDivider()
+        SettingRow("کشیدن به چپ", swipeLeftAction.label) { choosingSide = false }
+
+        SectionHeader("نمایش تاریخ")
+        SettingRow("تقویم", dateCalendar.label) { choosingCalendar = true }
+
+        SectionHeader("به‌روزرسانی")
+        SettingRow("نسخهٔ برنامه", currentVersion)
+        SettingDivider()
+        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            Text("وضعیت به‌روزرسانی", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                status,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (isDownloadingUpdate) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("نسخهٔ برنامه", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        currentVersion,
-                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-                        textAlign = TextAlign.End,
+                        downloadProgress?.let { "در حال دریافت: $it٪" } ?: "در حال دریافت فایل…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
-                }
-                Text(
-                    "وضعیت به‌روزرسانی",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(status, style = MaterialTheme.typography.bodyMedium)
-                if (isDownloadingUpdate) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            downloadProgress?.let { "در حال دریافت: $it٪" } ?: "در حال دریافت فایل…",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                    if (downloadProgress == null) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator(
+                            progress = downloadProgress.coerceIn(0, 100) / 100f,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        if (downloadProgress == null) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        } else {
-                            LinearProgressIndicator(
-                                progress = downloadProgress.coerceIn(0, 100) / 100f,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
                     }
                 }
-                TextButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate) {
-                    Text(if (isCheckingUpdate) "در حال بررسی…" else "بررسی دوباره")
-                }
             }
+        }
+        SettingDivider()
+        SettingRow(
+            "بررسی دوباره",
+            if (isCheckingUpdate) "در حال بررسی…" else "",
+        ) {
+            if (!isCheckingUpdate) onCheckUpdates()
         }
     }
 
@@ -2286,25 +2256,46 @@ private fun SettingsScreen(
     }
 }
 
-/** One row of a settings card: the label on the start side, its current value on the end side. */
+/** One row of the settings list: the label on the start side, its current value on the end side. */
 @Composable
-private fun SettingRow(label: String, value: String, onClick: () -> Unit) {
+private fun SettingRow(label: String, value: String, onClick: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 52.dp)
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        if (value.isNotEmpty()) {
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+            )
+        }
     }
+}
+
+/** The small grey heading above each group of rows. */
+@Composable
+private fun SectionHeader(label: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        letterSpacing = 0.sp,
+        modifier = Modifier.padding(top = 22.dp, bottom = 4.dp),
+    )
+}
+
+/** The hairline between two rows. */
+@Composable
+private fun SettingDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
 }
 
 @Composable
