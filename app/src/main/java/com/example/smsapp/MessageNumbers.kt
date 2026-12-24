@@ -1,12 +1,19 @@
 package com.example.smsapp
 
-/** A phone or card number found inside a message, ready to be called or copied. */
+/** A phone, card or IBAN number found inside a message, ready to be called or copied. */
 internal data class DetectedNumber(val kind: Kind, val raw: String) {
-    enum class Kind { Phone, Card }
+    enum class Kind { Phone, Card, Iban }
 
     /** The digits as a dialler or a bank app wants them: Latin, nothing else. */
     val digits: String
         get() = raw.asLatinDigits().filter { it.isDigit() }
+
+    /** What gets pasted: one unbroken Latin run — an IBAN keeps its IR letters, the rest lose their spaces. */
+    val pasteText: String
+        get() = when (kind) {
+            Kind.Iban -> raw.asLatinDigits().filter { it.isLetterOrDigit() }.uppercase()
+            else -> digits
+        }
 }
 
 /** A number and where it sits in the message's text. */
@@ -17,6 +24,9 @@ private val CardRegex = Regex("""(?<!\d)(?:\d{4}[ -]?){3}\d{4}(?!\d)""")
 
 /** A mobile or landline number: ۰۹۱۲…، 0912…، +98912…، or the short 912…. */
 private val PhoneRegex = Regex("""(?<!\d)(?:\+98|0098|98|0)?9\d{9}(?!\d)|(?<!\d)0\d{10}(?!\d)""")
+
+/** An IBAN — the Iranian شبا — is IR, two check digits and twenty-four more, written whole or in groups of four. */
+private val IbanRegex = Regex("""(?<![A-Za-z0-9])IR\d{2}(?:[ -]?\d{4}){5}[ -]?\d{2}(?![A-Za-z0-9])""")
 
 /** Latin digits for Persian and Arabic-Indic ones; every other character stays, so indices do not move. */
 internal fun String.asLatinDigits(): String = buildString {
@@ -46,19 +56,48 @@ internal fun passesLuhn(digits: String): Boolean {
     return total % 10 == 0
 }
 
-/** Every phone and card number in [body], in reading order. Persian digits count as Latin ones. */
+/** The IBAN check (ISO 13616): move the first four characters to the end, read the result as one big number, and it must leave 1 by 97. */
+internal fun passesIbanCheck(iban: String): Boolean {
+    if (iban.length < 5) return false
+    val rearranged = iban.substring(4) + iban.take(4)
+    var remainder = 0
+    for (character in rearranged) {
+        val value = when (character) {
+            in '0'..'9' -> character - '0'
+            in 'A'..'Z' -> character - 'A' + 10
+            else -> return false
+        }
+        // A letter stands for two digits (A is 10), a digit for one; they go in one at a time.
+        if (value > 9) {
+            remainder = (remainder * 10 + value / 10) % 97
+            remainder = (remainder * 10 + value % 10) % 97
+        } else {
+            remainder = (remainder * 10 + value) % 97
+        }
+    }
+    return remainder == 1
+}
+
+/** Every phone, card and IBAN number in [body], in reading order. Persian digits count as Latin ones. */
 internal fun detectNumbers(body: String): List<NumberHit> {
     val normalized = body.asLatinDigits()
     val hits = mutableListOf<NumberHit>()
-    val cardRanges = mutableListOf<IntRange>()
+    // An IBAN claims its whole run first: its digits hide card- and phone-shaped numbers inside.
+    val claimed = mutableListOf<IntRange>()
+    IbanRegex.findAll(normalized).forEach { match ->
+        if (passesIbanCheck(match.value.filter { it.isLetterOrDigit() })) {
+            claimed += match.range
+            hits += NumberHit(match.range, DetectedNumber(DetectedNumber.Kind.Iban, body.substring(match.range)))
+        }
+    }
     CardRegex.findAll(normalized).forEach { match ->
-        if (passesLuhn(match.value.filter { it.isDigit() })) {
-            cardRanges += match.range
+        if (claimed.none { it.intersects(match.range) } && passesLuhn(match.value.filter { it.isDigit() })) {
+            claimed += match.range
             hits += NumberHit(match.range, DetectedNumber(DetectedNumber.Kind.Card, body.substring(match.range)))
         }
     }
     PhoneRegex.findAll(normalized).forEach { match ->
-        if (cardRanges.none { it.intersects(match.range) }) {
+        if (claimed.none { it.intersects(match.range) }) {
             hits += NumberHit(match.range, DetectedNumber(DetectedNumber.Kind.Phone, body.substring(match.range)))
         }
     }

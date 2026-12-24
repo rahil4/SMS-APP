@@ -36,6 +36,7 @@ class TestWorld {
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
         rows.clear()
+        clearContactPhotoCache()
         ShadowContentResolver.registerProviderInternal("sms", FakeSmsProvider(rows))
         shadowOf(context as Application).grantPermissions(
             Manifest.permission.READ_SMS,

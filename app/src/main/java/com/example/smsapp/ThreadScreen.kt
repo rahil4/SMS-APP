@@ -3,6 +3,8 @@ package com.example.smsapp
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.telephony.SmsManager
 import android.text.SpannableString
 import android.text.format.DateFormat
@@ -10,6 +12,7 @@ import android.text.style.URLSpan
 import android.text.util.Linkify
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +62,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,12 +75,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -106,6 +112,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The same insets Material's top app bar uses. */
 internal val headerInsets: WindowInsets
@@ -136,6 +144,7 @@ internal fun ThreadTopBar(
     color: Color,
     onBack: () -> Unit,
     onShowDetails: (() -> Unit)?,
+    address: String? = null,
 ) {
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Ltr,
@@ -153,7 +162,7 @@ internal fun ThreadTopBar(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
             }
-            ContactInitials(initials, 36.dp)
+            ContactInitials(initials, 36.dp, address)
             Column(Modifier.weight(1f).padding(start = 12.dp, end = if (onShowDetails != null) 4.dp else 16.dp)) {
                 ContactTitle(title)
                 if (!subtitle.isNullOrBlank()) {
@@ -195,12 +204,28 @@ internal fun ContactTitle(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun ContactInitials(initials: String, size: Dp) {
+internal fun ContactInitials(initials: String, size: Dp, address: String? = null) {
+    val context = LocalContext.current
+    val photo by produceState<Bitmap?>(initialValue = null, address) {
+        if (address != null) {
+            value = withContext(Dispatchers.IO) { loadContactPhoto(context, address) }
+        }
+    }
     Box(
         modifier = Modifier.size(size).border(0.5.dp, Color.White.copy(alpha = 0.7f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials, style = TextStyle(color = Color.White, fontSize = with(LocalDensity.current) { (size * 0.42f).toSp() }))
+        val picture = photo
+        if (picture != null) {
+            Image(
+                bitmap = picture.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize().clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Text(initials, style = TextStyle(color = Color.White, fontSize = with(LocalDensity.current) { (size * 0.42f).toSp() }))
+        }
     }
 }
 
@@ -496,10 +521,17 @@ private fun MessageBubble(
                     val link = if (number == null && opensLinks) textLayout?.linkAt(position) else null
                     when {
                         number?.kind == DetectedNumber.Kind.Phone -> actionNumber = number
-                        // A card only ever gets copied: one tap, one obvious result.
+                        // A card or an IBAN only ever gets copied: one tap, one obvious result.
                         number != null -> {
-                            context.copyNumber(number.digits)
-                            Toast.makeText(context, "شماره کارت کپی شد.", Toast.LENGTH_SHORT).show()
+                            context.copyNumber(number.pasteText)
+                            Toast.makeText(
+                                context,
+                                when (number.kind) {
+                                    DetectedNumber.Kind.Iban -> "شماره شبا کپی شد."
+                                    else -> "شماره کارت کپی شد."
+                                },
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
                         link == null -> onClick()
                         else -> try {
