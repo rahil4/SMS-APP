@@ -574,8 +574,10 @@ private fun withLinks(body: String): AnnotatedString {
             addStringAnnotation(LINK_TAG, span.url, start, end)
         }
         detectNumbers(body).forEach { hit ->
-            addStyle(SpanStyle(textDecoration = TextDecoration.Underline), hit.range)
-            addStringAnnotation(NUMBER_TAG, hit.number.toAnnotation(), hit.range)
+            val start = hit.range.first
+            val end = hit.range.last + 1
+            addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, end)
+            addStringAnnotation(NUMBER_TAG, hit.number.toAnnotation(), start, end)
         }
     }
 }
