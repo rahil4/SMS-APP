@@ -24,16 +24,21 @@ import android.graphics.Bitmap
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ContactPhotoTest : AppTest() {
-    @Test
-    fun aContactWithAPictureShowsItInsteadOfInitials() {
-        val address = addresses(1).first()
-        val photoUri = Uri.parse("content://test.photo/contact/1")
+    private val address = addresses(1).first()
+    private val photoUri = Uri.parse("content://test.photo/contact/1")
+
+    // Before the activity starts, so the very first list load already sees the picture.
+    init {
         val png = ByteArrayOutputStream().also { stream ->
             Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, stream)
         }.toByteArray()
         ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, FakeContactsProvider(address, photoUri))
         shadowOf(world.context.contentResolver).registerInputStream(photoUri, ByteArrayInputStream(png))
         world.seed(address, "سلام")
+    }
+
+    @Test
+    fun aContactWithAPictureShowsItInsteadOfInitials() {
         settle()
         val deadline = System.currentTimeMillis() + 6_000
         while (System.currentTimeMillis() < deadline &&
