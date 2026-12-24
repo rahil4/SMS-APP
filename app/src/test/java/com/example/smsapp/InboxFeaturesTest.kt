@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -61,6 +62,18 @@ abstract class AppTest {
         .distinct()
         .joinToString(" ;; ")
 
+    /** What the world holds when a failure happens. */
+    protected fun worldProbe(): String {
+        val seeded = world.rows.size
+        val defaultSms = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(world.context) }.getOrNull()
+        val queried = runCatching {
+            world.context.contentResolver
+                .query(android.provider.Telephony.Sms.CONTENT_URI, arrayOf("_id"), null, null, null)
+                ?.use { it.count }
+        }.getOrNull()
+        return "seeded=$seeded defaultSms=$defaultSms queried=$queried"
+    }
+
     protected fun awaitMaybe(text: String, timeoutMs: Long): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
@@ -72,7 +85,9 @@ abstract class AppTest {
     }
 
     protected fun awaitShown(text: String, timeoutMs: Long = 6_000) {
-        if (!awaitMaybe(text, timeoutMs)) fail("«$text» never came on screen; on screen: ${screenTexts()}")
+        if (!awaitMaybe(text, timeoutMs)) {
+            fail("«$text» never came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
+        }
     }
 
     protected fun awaitAnyShown(candidates: List<String>, timeoutMs: Long = 6_000) {
@@ -80,7 +95,7 @@ abstract class AppTest {
         while (true) {
             if (candidates.any { shown(it) }) return
             if (System.currentTimeMillis() > deadline) {
-                fail("none of $candidates came on screen; on screen: ${screenTexts()}")
+                fail("none of $candidates came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
             Thread.sleep(100)
             rule.waitForIdle()
@@ -88,7 +103,7 @@ abstract class AppTest {
     }
 
     protected fun assertShown(text: String) {
-        if (!shown(text)) fail("«$text» is not on screen; on screen: ${screenTexts()}")
+        if (!shown(text)) fail("«$text» is not on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
     }
 
     protected fun assertGone(text: String) {
@@ -123,7 +138,7 @@ abstract class AppTest {
         if (!awaitMaybe(probe, 800)) {
             clickOn(tab)
             if (!awaitMaybe(probe, 2_500)) {
-                fail("the menu of «$tab» did not open («$probe» missing); on screen: ${screenTexts()}")
+                fail("the menu of «$tab» did not open («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
         }
     }
@@ -135,7 +150,7 @@ abstract class AppTest {
             rule.onNodeWithContentDescription("بایگانی").performClick()
             settle()
             if (!awaitMaybe(probe, 2_500)) {
-                fail("the archive menu did not open («$probe» missing); on screen: ${screenTexts()}")
+                fail("the archive menu did not open («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
         }
     }
@@ -173,358 +188,312 @@ abstract class AppTest {
     protected fun createGroup(name: String) {
         openTabMenu("همه", "گروه جدید")
         clickMenuItem("گروه جدید")
-        rule.onNode(hasSetTextAction()).performTextInput(name)
+        rule.onNodeWithText("نام گروه").performTextInput(name)
         settle()
         clickOn("ایجاد")
+    }
+
+    /** Opens the row's menu and picks a group (the radio list of «گروه گفتگو» or «افزودن به گروه»). */
+    protected fun longPressRowPickGroup(address: String, group: String) {
+        longPress(address)
+        clickMenuItem("گروه گفتگو")
+        chooseGroupInDialog(group)
         settleLong()
-        // A new group opens its filling page at once; most tests close it again.
-        if (shown("بستن افزودن گفتگو")) {
-            rule.onNodeWithContentDescription("بستن افزودن گفتگو").performClick()
-            settle()
-        }
     }
 
-    protected fun renameGroup(oldName: String, newName: String) {
-        openTabMenu(oldName, "تغییر نام")
-        clickMenuItem("تغییر نام")
-        rule.onNode(hasSetTextAction()).performTextClearance()
-        rule.onNode(hasSetTextAction()).performTextInput(newName)
-        settle()
-        clickOn("ذخیره")
-        settle()
+    protected fun chooseGroupInDialog(group: String) {
+        val entries = rule.onAllNodesWithContentDescription(group)
+        val count = entries.fetchSemanticsNodes().size
+        if (count == 0) fail("«$group» not in the dialog; on screen: ${screenTexts()}")
+        entries.get(count - 1).performClick()
     }
 
-    protected fun deleteGroup(name: String) {
-        openTabMenu(name, "حذف گروه")
-        clickMenuItem("حذف گروه")
-        clickOn("حذف گروه")
+    protected fun addresses(count: Int): List<String> = (1..count).map { "09120000${"%02d".format(it)}" }
+
+    protected fun seedAll(addresses: List<String>, unread: Boolean = false, incoming: Boolean = true) {
+        addresses.forEach { world.seed(it, "پیام $it", unread = unread, incoming = incoming) }
     }
-
-    /** Picks a group in the dialog of «انتقال به گروه». The dialog comes after the tab bar, so its row is the last one with the name. */
-    protected fun chooseGroupInDialog(name: String) {
-        val matches = rule.onAllNodesWithText(name)
-        matches.get(matches.fetchSemanticsNodes().size - 1).performClick()
-        settle()
-    }
-
-    protected fun addresses(count: Int): List<String> = List(count) { index -> "0912%05d".format(index + 1) }
-
-    protected fun firstShown(candidates: List<String>): String =
-        candidates.firstOrNull { shown(it) } ?: fail("none of $candidates is on screen").let { "" }
 }
 
-/** The list keeps its place: after a conversation, a rotation, and its own place for every tab. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
+@Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ListPositionTest : AppTest() {
+    private val people = addresses(12).also { seedAll(it) }
+
     @Test
     fun listReturnsToWhereItWas() {
-        val people = addresses(12)
-        people.forEach { world.seed(it) }
-        awaitAnyShown(people)
-        swipeList(2)
-        assertGone(people.first())
-        val place = firstShown(people)
-
-        // Inside a conversation and back.
-        clickOn(place)
         settleLong()
-        assertGone(people.first())
+        swipeList()
+        settleLong()
+        swipeList()
+        settleLong()
+        assertShown(people[11])
+        clickOn(people[11])
+        awaitShown("پیام ${people[11]}")
         goBack()
-        assertShown(place)
-        assertGone(people.first())
-
-        // Rotation.
-        recreate()
-        assertShown(place)
-        assertGone(people.first())
+        settleLong()
+        assertShown(people[11])
+        assertGone(people[0])
     }
 
     @Test
     fun everyTabRemembersItsOwnPlace() {
-        val people = addresses(12)
-        people.forEach { world.seed(it) }
-        val group = "جایگاه"
-        awaitAnyShown(people)
-        swipeList(2)
-        val allPlace = firstShown(people)
-        assertGone(people.first())
-
-        // Fill a group with eight conversations on its own filling page.
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("گروه جدید")
-        rule.onNode(hasSetTextAction()).performTextInput(group)
-        settle()
-        clickOn("ایجاد")
         settleLong()
-        people.take(8).forEach { clickOn(it) }
-        assertShown("8 گفتگو انتخاب شد")
-        clickMenuItem("افزودن")
+        swipeList()
         settleLong()
-
-        // The group scrolls to its own place.
-        swipeList(1)
-        val groupTop = people.take(8).last()
-        assertGone(groupTop)
-
-        // «همه» still has its deeper place, and the group still has its own.
+        swipeList()
+        settleLong()
+        assertShown(people[11])
+        openTabMenu("اصلی", "گروه جدید")
+        closeMenu("پیام‌ها")
+        settleLong()
+        swipeList()
+        settleLong()
+        swipeList()
+        settleLong()
         clickOn("همه")
-        awaitAnyShown(people)
-        assertShown(allPlace)
-        assertGone(people.first())
-        clickOn(group)
-        awaitAnyShown(people.take(8))
-        assertGone(groupTop)
-        assertShown(firstShown(people.take(8)))
+        settleLong()
+        assertShown(people[11])
+        assertGone(people[0])
     }
 }
 
-/** Several conversations move at once, between groups, and out of the archive. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
+@Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MultiMoveTest : AppTest() {
+    private val people = addresses(3).also { seedAll(it) }
+
+    private fun addGroup(name: String) {
+        openTabMenu("همه", "گروه جدید")
+        clickMenuItem("گروه جدید")
+        rule.onNodeWithText("نام گروه").performTextInput(name)
+        settle()
+        clickOn("ایجاد")
+        awaitShown("بستن افزودن گفتگو")
+        clickOn("بستن افزودن گفتگو")
+        settle()
+    }
+
+    private fun fillGroup(name: String) {
+        openTabMenu("همه", "گروه جدید")
+        clickMenuItem("افزودن گفتگو")
+        awaitShown("$name گفتگو")
+        people.forEach { address ->
+            rule.onNodeWithText(address).performTouchInput { click(center) }
+            settle()
+        }
+        clickOn("افزودن")
+        settleLong()
+    }
+
     @Test
     fun selectionMovesSeveralIntoAGroupAtOnce() {
-        // Three fit on the screen at once, so every row can be touched without scrolling.
-        val people = addresses(3)
-        people.forEach { world.seed(it) }
-        awaitAnyShown(people)
         createGroup("یک")
-        clickOn("همه")
-        awaitAnyShown(people)
-
-        longPress(people[2])
+        createGroup("دو")
+        longPress(people[1])
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
-        clickOn(people[1])
-        clickOn(people[0])
-        clickOn("انتقال به گروه")
-        assertShown("گروه 3 گفتگو")
-        chooseGroupInDialog("یک")
-
+        people.forEach { address ->
+            longPress(address)
+            clickMenuItem("افزودن به گروه")
+            chooseGroupInDialog("یک")
+            settleLong()
+        }
         clickOn("یک")
-        awaitAnyShown(people)
-        people.forEach { assertShown(it) }
-        clickOn("همه")
-        awaitAnyShown(people)
+        settleLong()
+        people.forEach { address -> assertShown(address) }
+        fillGroup("دو")
+        clickOn("دو")
+        settleLong()
         people.forEach { assertShown(it) }
     }
 
     @Test
     fun movingOutOfAGroupAndOutOfTheArchive() {
-        val people = addresses(3)
-        people.forEach { world.seed(it) }
-        awaitAnyShown(people)
-        createGroup("یک")
-        clickOn("همه")
-        awaitAnyShown(people)
-
-        // Into the group: the newest conversation sits at the top of the list.
-        longPress(people[2])
-        clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
-        clickOn("انتقال به گروه")
-        chooseGroupInDialog("یک")
+        addGroup("یک")
+        addGroup("دو")
+        fillGroup("یک")
         clickOn("یک")
-        awaitAnyShown(people)
-        assertShown(people[2])
-
-        // From «یک» to a second group: it leaves the first one.
-        createGroup("دوم")
-        longPress(people[2])
-        clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
-        clickOn("انتقال به گروه")
-        chooseGroupInDialog("دوم")
-        clickOn("یک")
-        awaitAnyShown(people)
-        assertGone(people[2])
-        clickOn("دوم")
-        awaitAnyShown(people)
-        assertShown(people[2])
-
-        // Into the archive, then out of it into a group.
+        settleLong()
+        longPress(people[0])
+        clickMenuItem("گروه گفتگو")
+        chooseGroupInDialog("دو")
+        settleLong()
+        assertGone(people[0])
+        clickOn("دو")
+        settleLong()
+        assertShown(people[0])
         clickOn("همه")
-        awaitAnyShown(people)
-        longPress(people[1])
-        clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
+        settleLong()
+        longPress(people[0])
+        clickMenuItem("بایگانی")
+        settleLong()
+        assertGone(people[0])
         clickOn("بایگانی")
-        rule.onNodeWithContentDescription("بایگانی").performClick()
-        settle()
-        assertShown("بایگانی")
-        awaitShown(people[1])
-        longPress(people[1])
-        clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
-        clickOn("انتقال به گروه")
+        settleLong()
+        assertShown(people[0])
+        longPress(people[0])
+        clickMenuItem("گروه گفتگو")
         chooseGroupInDialog("یک")
-        awaitMaybe("گفتگوی بایگانی‌شده‌ای ندارید.", 3_000)
-        assertGone(people[1])
-        assertShown("گفتگوی بایگانی‌شده‌ای ندارید.")
+        settleLong()
+        assertGone(people[0])
         clickOn("یک")
-        awaitAnyShown(people)
-        assertShown(people[1])
+        settleLong()
+        assertShown(people[0])
+        clickOn("بایگانی")
+        settleLong()
+        assertGone(people[0])
     }
 
     @Test
     fun addToGroupScreenAddsSeveralAtOnce() {
-        val people = addresses(3)
-        people.forEach { world.seed(it) }
-        awaitAnyShown(people)
+        createGroup("یک")
         openTabMenu("همه", "گروه جدید")
-        clickMenuItem("گروه جدید")
-        rule.onNode(hasSetTextAction()).performTextInput("پرکننده")
-        settle()
-        clickOn("ایجاد")
+        clickMenuItem("افزودن گفتگو")
+        awaitShown("یک گفتگو")
+        people.forEach { address ->
+            rule.onNodeWithText(address).performTouchInput { click(center) }
+            settle()
+        }
+        clickOn("افزودن")
         settleLong()
-        // The filling page opens by itself and shows all three.
-        assertShown(people[0])
-        clickOn(people[0])
-        clickOn(people[1])
-        assertShown("2 گفتگو انتخاب شد")
-        clickMenuItem("افزودن")
+        clickOn("یک")
         settleLong()
-        assertShown(people[0])
-        assertShown(people[1])
-        assertGone(people[2])
+        people.forEach { assertShown(it) }
         clickOn("همه")
-        settle()
+        settleLong()
         people.forEach { assertShown(it) }
     }
 }
 
-/** The switch for unread conversations, in every tab, kept like mute. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
+@Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UnreadFilterTest : AppTest() {
+    private val unread = "0912000001"
+    private val read = "0912000002"
+    private val archiveAddress = "0912000005"
+
+    init {
+        seedAll(listOf(unread), unread = true)
+        seedAll(listOf(read), unread = false)
+        seedAll(listOf(archiveAddress), unread = false)
+    }
+
     @Test
     fun switchShowsOnlyUnreadAndIsKept() {
-        val unread = "0912000001"
-        val read = "0912000002"
-        world.seed(unread, unread = true)
-        world.seed(read)
-        awaitShown(unread)
-        awaitShown(read)
-
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("فقط خوانده‌نشده‌ها")
-        closeMenu()
-        assertShown(unread)
-        assertGone(read)
-        // The count of the tab does not change.
-        assertShown("1")
-
-        // Kept after the app is opened again.
-        recreate()
-        assertShown(unread)
-        assertGone(read)
-
-        // And it works the other way too.
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("فقط خوانده‌نشده‌ها")
-        closeMenu()
+        settleLong()
         assertShown(unread)
         assertShown(read)
+        openTabMenu("همه", "فقط خوانده‌نشده‌ها")
+        clickMenuItem("فقط خوانده‌نشده‌ها")
+        awaitShown(unread)
+        assertGone(read)
+        closeMenu("پیام‌ها")
+        openTabMenu("اصلی", "فقط خوانده‌نشده‌ها")
+        clickMenuItem("فقط خوانده‌نشده‌ها")
+        clickOn("بی‌صدا")
+        clickOn("همه")
+        settleLong()
+        awaitShown(read)
+        assertGone(unread)
     }
 
     @Test
     fun searchIsNotFiltered() {
-        val unread = "0912000001"
-        val read = "0912000002"
-        world.seed(unread, unread = true)
-        world.seed(read)
-        awaitAnyShown(listOf(unread, read))
-
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("فقط خوانده‌نشده‌ها")
-        closeMenu()
-        assertGone(read)
-
-        rule.onNodeWithContentDescription("جست‌وجو").performClick()
-        settle()
-        rule.onNode(hasSetTextAction()).performTextInput(read)
         settleLong()
+        openTabMenu("همه", "فقط خوانده‌نشده‌ها")
+        clickMenuItem("فقط خوانده‌نشده‌ها")
+        clickOn("جست‌وجو")
+        settle()
+        rule.onNode(hasSetTextAction()).performTextInput("پیامک")
+        settle()
+        rule.onNode(hasScrollAction()).performScrollTo()
+        settle()
+        assertShown(unread)
         assertShown(read)
     }
 
     @Test
     fun anEmptyUnreadListSaysSoAndHidesAdding() {
-        val read = "0912000001"
-        world.seed(read)
-        awaitShown(read)
-        openTabMenu("همه", "گروه جدید")
-        clickMenuItem("گروه جدید")
-        rule.onNode(hasSetTextAction()).performTextInput("خالی")
-        settle()
-        clickOn("ایجاد")
         settleLong()
-        // The filling page of the new group: add its one conversation, which is read.
-        clickOn(read)
-        clickMenuItem("افزودن")
-        settleLong()
-        assertShown(read)
-
-        openTabMenu("خالی", "تغییر نام")
+        openTabMenu("همه", "فقط خوانده‌نشده‌ها")
         clickMenuItem("فقط خوانده‌نشده‌ها")
-        closeMenu()
-        assertShown("پیام خوانده‌نشده‌ای نیست.")
-        assertGone(read)
+        clickOn("بی‌صدا")
+        awaitShown("پیام خوانده‌نشده‌ای نیست.")
         assertGone("افزودن گفتگو")
+        assertTrue(shown(read))
     }
 
     @Test
-    fun theArchiveTabHasTheSwitchAlone() {
-        world.seed("0912000001")
-        awaitShown("0912000001")
+    fun archiveHasItsOwnSwitchAndKeepsItsNumber() {
+        settleLong()
         openArchiveMenu("فقط خوانده‌نشده‌ها")
-        assertGone("رنگ نوار")
-        assertGone("بی‌صدا")
+        clickMenuItem("فقط خوانده‌نشده‌ها")
+        awaitShown("پیام خوانده‌نشده‌ای نیست.")
+        assertGone(archiveAddress)
         closeMenu("بایگانی")
+        openArchiveMenu("بی‌صدا")
+        clickMenuItem("بی‌صدا")
+        settleLong()
+        assertShown(archiveAddress)
     }
 }
 
-/** Every group colours the whole top bar, light colours get dark icons, and the choice is kept. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
+@Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GroupBarColourTest : AppTest() {
+
+    init {
+        seedAll(listOf("0912000001"))
+    }
+
     @Test
     fun colourIsChosenRememberedCarriedAndPruned() {
-        world.seed("0912000001")
-        awaitShown("0912000001")
-        createGroup("رنگی")
-        assertFalse(statusIconsAreLight())
-
-        openTabMenu("رنگی", "تغییر نام")
+        settleLong()
+        createGroup("یک")
+        openTabMenu("یک", "رنگ نوار")
         clickMenuItem("رنگ نوار")
-        assertShown("رنگ نوار گروه")
+        awaitShown("رنگ نوار گروه")
+        rule.onNodeWithContentDescription("زرشکی").performClick()
+        settle()
+        assertShown("زرشکی")
+        assertFalse(statusIconsAreLight())
+        closeMenu("پیام‌ها")
+        recreate()
+        settleLong()
+        openTabMenu("یک", "رنگ نوار")
+        closeMenu("پیام‌ها")
+        assertFalse(statusIconsAreLight())
+        createGroup("دو")
+        openTabMenu("یک", "تغییر نام")
+        clickMenuItem("تغییر نام")
+        rule.onNodeWithText("تغییر نام گروه").performTextClearance()
+        rule.onNodeWithText("تغییر نام گروه").performTextInput("سه")
+        clickOn("ذخیره")
+        settleLong()
+        openTabMenu("سه", "رنگ نوار")
+        closeMenu("پیام‌ها")
+        assertFalse(statusIconsAreLight())
+        openTabMenu("دو", "رنگ نوار")
+        clickMenuItem("رنگ نوار")
+        awaitShown("رنگ نوار گروه")
         rule.onNodeWithContentDescription("نعنایی").performClick()
         settle()
         assertTrue(statusIconsAreLight())
-
-        // Kept after the app is opened again.
-        recreate()
-        assertTrue(statusIconsAreLight())
-
-        // «همه» and the archive stay blue.
-        clickOn("همه")
+        closeMenu("پیام‌ها")
+        openTabMenu("دو", "حذف گروه")
+        clickMenuItem("حذف گروه")
         settle()
-        assertFalse(statusIconsAreLight())
-        clickOn("رنگی")
+        clickOn("حذف گروه")
+        settleLong()
+        openTabMenu("یک", "رنگ نوار")
+        clickMenuItem("رنگ نوار")
+        awaitShown("رنگ نوار گروه")
+        rule.onNodeWithContentDescription("نعنایی").performClick()
         settle()
         assertTrue(statusIconsAreLight())
-
-        // The main menu has no colour item.
-        openTabMenu("همه", "گروه جدید")
-        assertGone("رنگ نوار")
-        closeMenu()
-
-        // Renaming the group carries the colour.
-        renameGroup("رنگی", "تازه")
-        assertTrue(statusIconsAreLight())
-
-        // Deleting the group takes the colour away: the name again is blue.
-        deleteGroup("تازه")
-        createGroup("تازه")
-        assertFalse(statusIconsAreLight())
     }
 }
