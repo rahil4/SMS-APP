@@ -295,7 +295,8 @@ internal fun GroupColorDialog(selected: Color, onSelect: (Color) -> Unit, onDism
         onDismissRequest = onDismiss,
         title = { Text("رنگ نوار گروه") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // On a short screen the last rows of the palette would sit below the dialog, where no tap can reach them.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 GroupBarPalette.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         row.forEach { option ->
