@@ -1863,7 +1863,7 @@ private fun InboxScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .pinchToZoomFont(context),
+                .pinchToZoomFont(context, FontZoom.list),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
@@ -2516,8 +2516,8 @@ internal fun ConversationRow(
                     }
                     // The contact's name grows with the pinch, the way the preview below it does.
                     val titleStyle = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * FontZoom.scale.value,
-                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * FontZoom.scale.value,
+                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * FontZoom.list.scale.value,
+                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * FontZoom.list.scale.value,
                     )
                     Text(
                         conversationTitle,
@@ -2571,8 +2571,8 @@ internal fun ConversationRow(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             // The line height rides along, or the taller letters would still sit in the old line box.
-                            fontSize = MaterialTheme.typography.bodyMedium.fontSize * FontZoom.scale.value,
-                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * FontZoom.scale.value,
+                            fontSize = MaterialTheme.typography.bodyMedium.fontSize * FontZoom.list.scale.value,
+                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * FontZoom.list.scale.value,
                             textDirection = if (messagePreviewIsRtl) TextDirection.Rtl else TextDirection.Ltr,
                         ),
                         textAlign = TextAlign.Start,
