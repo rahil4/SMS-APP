@@ -1,10 +1,12 @@
 package com.example.smsapp
 
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,7 +43,8 @@ class SettingsChromeTest : AppTest() {
 
         // The size row sits with the categories, showing the size the tabs wear now.
         rule.onNodeWithText("اندازهٔ آیکن‌ها").assertExists()
-        rule.onNodeWithText("متوسط").assertExists()
+        // The icon, spacing and date sizes all start at their middle step.
+        assertEquals(3, rule.onAllNodesWithText("متوسط").fetchSemanticsNodes().size)
         rule.onNodeWithText("اندازهٔ آیکن‌ها").performScrollTo().performClick()
         settle()
         clickOn("بزرگ (34)")
@@ -52,5 +55,48 @@ class SettingsChromeTest : AppTest() {
         TabIconSize.size.value = TabIconSize.Default
         TabIconSize.load(rule.activity)
         assertEquals(34, TabIconSize.size.value)
+    }
+
+    @Test
+    fun hidingGroupMessagesLivesInTheSettingsToo() {
+        settleLong()
+        createGroup("یک")
+        clickIcon("گزینه‌های بیشتر")
+        clickOn("تنظیمات")
+
+        // The same switch the main tab's menu carries, here among the categories.
+        rule.onNodeWithContentDescription("عدم نمایش پیام‌های گروه‌ها در اینباکس").performScrollTo().performClick()
+        settle()
+        assertTrue(ConversationGroupsRepository.load(rule.activity).isMainWithoutGroups)
+
+        // And the main tab answers to its new name.
+        clickIcon("بازگشت")
+        settleLong()
+        awaitIconShown("اصلی")
+    }
+
+    @Test
+    fun messageSpacingAndDateSizeAreChosenInSettingsAndRemembered() {
+        clickIcon("گزینه‌های بیشتر")
+        clickOn("تنظیمات")
+
+        rule.onNodeWithText("فاصلهٔ بین پیام‌ها").performScrollTo().performClick()
+        settle()
+        clickOn("زیاد (32)")
+        assertEquals(32f, MessageListSettings.spacing.value, 0.01f)
+        rule.onNodeWithText("زیاد").assertExists()
+
+        rule.onNodeWithText("اندازهٔ تاریخ پیام").performScrollTo().performClick()
+        settle()
+        clickOn("بزرگ (14)")
+        assertEquals(14, MessageListSettings.dateSize.value)
+        rule.onNodeWithText("بزرگ").assertExists()
+
+        // Chosen here, remembered at the next launch.
+        MessageListSettings.spacing.value = MessageListSettings.DefaultSpacing
+        MessageListSettings.dateSize.value = MessageListSettings.DefaultDateSize
+        MessageListSettings.load(rule.activity)
+        assertEquals(32f, MessageListSettings.spacing.value, 0.01f)
+        assertEquals(14, MessageListSettings.dateSize.value)
     }
 }
