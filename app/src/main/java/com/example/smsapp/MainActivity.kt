@@ -125,6 +125,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
@@ -503,6 +504,7 @@ private fun SmsApp(
             // The stored calendar, back at every launch; tests clear the preferences before each one.
             remember { DateCalendarStore.load(context) }
             remember { FontZoom.load(context) }
+            remember { TabIconSize.load(context) }
             val dateCalendar = DateCalendarStore.calendar.value
             var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
@@ -2186,6 +2188,7 @@ private fun SettingsScreen(
     // Which side is being re-chosen: the right one, the left one, or neither while no dialog is open.
     var choosingSide by remember { mutableStateOf<Boolean?>(null) }
     var choosingCalendar by remember { mutableStateOf(false) }
+    var choosingIconSize by remember { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<String?>(null) }
     val status = when {
         isCheckingUpdate -> "در حال بررسی نسخه‌های جدید…"
@@ -2215,6 +2218,7 @@ private fun SettingsScreen(
                 onTabVisibilityChange(tab, it)
             }
         }
+        SettingRow("اندازهٔ آیکن‌ها", TabIconSize.labelOf(TabIconSize.size.value)) { choosingIconSize = true }
 
         SectionHeader("به‌روزرسانی")
         SettingRow("نسخهٔ برنامه", currentVersion)
@@ -2318,6 +2322,36 @@ private fun SettingsScreen(
         )
     }
 
+    if (choosingIconSize) {
+        AlertDialog(
+            onDismissRequest = { choosingIconSize = false },
+            title = { Text("اندازهٔ آیکن‌ها") },
+            text = {
+                Column {
+                    TabIconSize.options.forEach { (optionDp, optionLabel) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.RadioButton) {
+                                    TabIconSize.save(context, optionDp)
+                                    choosingIconSize = false
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = TabIconSize.size.value == optionDp, onClick = null)
+                            Text("$optionLabel ($optionDp)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { choosingIconSize = false }) { Text("لغو") }
+            },
+        )
+    }
+
     renamingGroup?.let { name ->
         GroupNameDialog(
             title = "تغییر نام گروه",
@@ -2351,7 +2385,7 @@ private fun CategorySettingRow(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabGlyph(tab, groups, MaterialTheme.colorScheme.onSurface, Modifier.size(26.dp))
+        tabGlyph(tab, groups, MaterialTheme.colorScheme.onSurface, Modifier.size(TabIconSize.dp))
         Text(
             InboxTab.label(tab),
             Modifier.padding(start = 12.dp).weight(1f),
@@ -2702,52 +2736,88 @@ internal fun ConversationRow(
     }
 }
 
+/** The archive box: a lid over a body with a handle slot knocked out of its middle. */
 @Composable
 internal fun ArchiveGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val stroke = 2.dp.toPx()
-        drawRect(
-            color = tint,
-            topLeft = Offset(size.width * 0.12f, size.height * 0.32f),
-            size = Size(size.width * 0.76f, size.height * 0.54f),
-            style = Stroke(width = stroke),
+        val w = size.width
+        val h = size.height
+        // The lid, wider than the body below it.
+        drawRoundRect(
+            tint,
+            Offset(w * 0.08f, h * 0.18f),
+            Size(w * 0.84f, h * 0.17f),
+            androidx.compose.ui.geometry.CornerRadius(w * 0.045f, w * 0.045f),
         )
-        drawRect(
-            color = tint,
-            topLeft = Offset(size.width * 0.06f, size.height * 0.12f),
-            size = Size(size.width * 0.88f, size.height * 0.24f),
-            style = Stroke(width = stroke),
-        )
-        drawLine(
-            color = tint,
-            start = Offset(size.width * 0.38f, size.height * 0.53f),
-            end = Offset(size.width * 0.62f, size.height * 0.53f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
+        // The body, its handle a slot cut through the middle.
+        val body = Path().apply {
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    androidx.compose.ui.geometry.Rect(Offset(w * 0.14f, h * 0.42f), Size(w * 0.72f, h * 0.42f)),
+                    androidx.compose.ui.geometry.CornerRadius(w * 0.06f, w * 0.06f),
+                ),
+            )
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    androidx.compose.ui.geometry.Rect(Offset(w * 0.37f, h * 0.56f), Size(w * 0.26f, h * 0.10f)),
+                    androidx.compose.ui.geometry.CornerRadius(w * 0.05f, w * 0.05f),
+                ),
+            )
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+        }
+        drawPath(body, tint)
     }
 }
 
-/** The tray messages land in: the main tab's face now that its words are gone. */
+/** The tray messages land in, with an arrow dropping into it: the main tab's face now that its words are gone. */
 @Composable
 internal fun InboxGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val stroke = 2.dp.toPx()
-        val top = size.height * 0.24f
-        val lip = size.height * 0.58f
-        val bottom = size.height * 0.80f
-        val left = size.width * 0.14f
-        val right = size.width * 0.86f
-        // The tray's outline, with the opening dipped into its top edge.
-        drawLine(tint, Offset(left, top), Offset(size.width * 0.40f, top), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(size.width * 0.40f, top), Offset(size.width * 0.50f, size.height * 0.42f), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(size.width * 0.50f, size.height * 0.42f), Offset(size.width * 0.60f, top), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(size.width * 0.60f, top), Offset(right, top), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(right, top), Offset(right, bottom), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(right, bottom), Offset(left, bottom), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(left, bottom), Offset(left, top), stroke, StrokeCap.Round)
-        // The front lip, below the dip.
-        drawLine(tint, Offset(left, lip), Offset(right, lip), stroke, StrokeCap.Round)
+        val w = size.width
+        val h = size.height
+        // The arrow dropping into the tray.
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.45f, h * 0.10f)
+                lineTo(w * 0.55f, h * 0.10f)
+                lineTo(w * 0.55f, h * 0.38f)
+                lineTo(w * 0.68f, h * 0.38f)
+                lineTo(w * 0.50f, h * 0.58f)
+                lineTo(w * 0.32f, h * 0.38f)
+                lineTo(w * 0.45f, h * 0.38f)
+                close()
+            },
+            tint,
+        )
+        // The tray's top, spreading wider towards its foot.
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.17f, h * 0.40f)
+                lineTo(w * 0.83f, h * 0.40f)
+                lineTo(w * 0.95f, h * 0.62f)
+                lineTo(w * 0.05f, h * 0.62f)
+                close()
+            },
+            tint,
+        )
+        // The tray's foot, dipped in the middle where the arrow lands.
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.05f, h * 0.68f)
+                lineTo(w * 0.37f, h * 0.68f)
+                arcTo(
+                    androidx.compose.ui.geometry.Rect(Offset(w * 0.37f, h * 0.59f), Size(w * 0.26f, h * 0.18f)),
+                    180f,
+                    -180f,
+                    false,
+                )
+                lineTo(w * 0.95f, h * 0.68f)
+                lineTo(w * 0.95f, h * 0.88f)
+                lineTo(w * 0.05f, h * 0.88f)
+                close()
+            },
+            tint,
+        )
     }
 }
 

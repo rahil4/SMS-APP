@@ -1,42 +1,69 @@
 package com.example.smsapp
 
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The faces of the tabs: one set of thin outline glyphs, all drawn the same way (Textra's way) and
- * sized the same, so a tab never shouts over its neighbours. The default categories wear these;
- * a category of one's own picks one of the generic ones.
+ * The faces of the tabs. The default categories wear bold filled pictures — the ones chosen from
+ * Flaticon, redrawn here as glyphs — and a category of one's own picks one of the thin outline
+ * generic ones below. All are sized the same, so a tab never shouts over its neighbours.
  */
 
-/** One person: the chat tab, for the people one writes back and forth with. */
+/** Two speech bubbles overlapping, the front one with its tail out: the chat tab. */
 @Composable
 internal fun ChatGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val stroke = 2.dp.toPx()
         val w = size.width
         val h = size.height
-        drawCircle(tint, radius = w * 0.15f, center = Offset(w * 0.5f, h * 0.37f), style = Stroke(stroke))
-        drawPath(
-            Path().apply {
-                moveTo(w * 0.24f, h * 0.84f)
-                quadraticBezierTo(w * 0.5f, h * 0.60f, w * 0.76f, h * 0.84f)
-            },
-            tint,
-            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        fun bubble(left: Float, top: Float, width: Float, height: Float, radius: Float): Path = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    androidx.compose.ui.geometry.Rect(Offset(w * left, h * top), Size(w * width, h * height)),
+                    CornerRadius(w * radius, w * radius),
+                ),
+            )
+        }
+        // The front bubble, with a little tail at its lower left.
+        val front = bubble(0.06f, 0.34f, 0.64f, 0.48f, 0.12f).apply {
+            moveTo(w * 0.15f, h * 0.76f)
+            lineTo(w * 0.32f, h * 0.76f)
+            lineTo(w * 0.12f, h * 0.97f)
+            close()
+        }
+        // The back bubble peeks out above and to the right, kept apart from the front by a gap as
+        // wide as a hairline: only the part outside a slightly larger front bubble is drawn.
+        val frontWide = bubble(0.02f, 0.30f, 0.72f, 0.56f, 0.14f).apply {
+            moveTo(w * 0.13f, h * 0.74f)
+            lineTo(w * 0.35f, h * 0.74f)
+            lineTo(w * 0.09f, h * 0.99f)
+            close()
+        }
+        val back = bubble(0.30f, 0.08f, 0.64f, 0.48f, 0.12f)
+        clipPath(frontWide, ClipOp.Difference) {
+            drawPath(back, tint)
+        }
+        drawPath(front, tint)
     }
 }
 
@@ -68,69 +95,88 @@ internal fun PeopleGlyph(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** A bank: pediment, columns and steps. */
+/** A bank building: pediment with its round window, columns and steps, all filled in. */
 @Composable
 internal fun BankGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val stroke = 2.dp.toPx()
         val w = size.width
         val h = size.height
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-            drawLine(tint, Offset(w * x1, h * y1), Offset(w * x2, h * y2), stroke, StrokeCap.Round)
-        // The pediment and the beam under it.
-        line(0.14f, 0.36f, 0.50f, 0.18f)
-        line(0.50f, 0.18f, 0.86f, 0.36f)
-        line(0.12f, 0.43f, 0.88f, 0.43f)
+        // The pediment, with a round window knocked out of its middle.
+        val pediment = Path().apply {
+            moveTo(w * 0.08f, h * 0.40f)
+            lineTo(w * 0.92f, h * 0.40f)
+            lineTo(w * 0.50f, h * 0.14f)
+            close()
+            addOval(androidx.compose.ui.geometry.Rect(Offset(w * 0.455f, h * 0.26f), Size(w * 0.09f, h * 0.09f)))
+            fillType = PathFillType.EvenOdd
+        }
+        drawPath(pediment, tint)
+        // The beam under the pediment.
+        drawRect(tint, Offset(w * 0.06f, h * 0.44f), Size(w * 0.88f, h * 0.055f))
         // The columns.
-        for (x in listOf(0.24f, 0.41f, 0.59f, 0.76f)) line(x, 0.52f, x, 0.68f)
+        for (x in listOf(0.185f, 0.385f, 0.585f, 0.785f)) {
+            drawRect(tint, Offset(w * x, h * 0.53f), Size(w * 0.075f, h * 0.18f))
+        }
         // The base and the step.
-        line(0.12f, 0.76f, 0.88f, 0.76f)
-        line(0.22f, 0.86f, 0.78f, 0.86f)
-        drawCircle(tint, radius = w * 0.035f, center = Offset(w * 0.5f, h * 0.31f))
+        drawRect(tint, Offset(w * 0.06f, h * 0.75f), Size(w * 0.88f, h * 0.055f))
+        drawRect(tint, Offset(w * 0.18f, h * 0.84f), Size(w * 0.64f, h * 0.055f))
     }
 }
 
-/** A megaphone: the systems and announcements that only speak, never listen. */
+/**
+ * A sequence: a winding path with numbered steps on it — the systems tab, for the services and
+ * notices that arrive one after another. The numbers are knocked out of the steps, so they read
+ * in whatever is behind the picture.
+ */
 @Composable
 internal fun SystemsGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val stroke = 2.dp.toPx()
         val w = size.width
         val h = size.height
-        drawPath(
-            Path().apply {
-                moveTo(w * 0.16f, h * 0.40f)
-                lineTo(w * 0.30f, h * 0.40f)
-                lineTo(w * 0.80f, h * 0.22f)
-                lineTo(w * 0.80f, h * 0.74f)
-                lineTo(w * 0.30f, h * 0.60f)
-                lineTo(w * 0.16f, h * 0.60f)
-                close()
-            },
-            tint,
-            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        // The handle.
-        drawPath(
-            Path().apply {
-                moveTo(w * 0.36f, h * 0.62f)
-                lineTo(w * 0.44f, h * 0.85f)
-                lineTo(w * 0.60f, h * 0.85f)
-                lineTo(w * 0.54f, h * 0.66f)
-            },
-            tint,
-            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        // The voice going out.
-        drawArc(
-            color = tint,
-            startAngle = -55f,
-            sweepAngle = 110f,
-            useCenter = false,
-            topLeft = Offset(w * 0.72f, h * 0.28f),
-            size = Size(w * 0.24f, h * 0.44f),
-            style = Stroke(stroke, cap = StrokeCap.Round),
-        )
+        val rowTop = 0.20f
+        val rowMid = 0.50f
+        val rowBot = 0.80f
+        val xLeft = 0.22f
+        val xRight = 0.78f
+        // The path winds from the first step to the last, turning at each side of the picture.
+        val path = Path().apply {
+            moveTo(w * xLeft, h * rowTop)
+            lineTo(w * xRight, h * rowTop)
+            quadraticBezierTo(w * 0.94f, h * rowTop, w * 0.94f, h * (rowTop + rowMid) / 2)
+            quadraticBezierTo(w * 0.94f, h * rowMid, w * xRight, h * rowMid)
+            lineTo(w * xLeft, h * rowMid)
+            quadraticBezierTo(w * 0.06f, h * rowMid, w * 0.06f, h * (rowMid + rowBot) / 2)
+            quadraticBezierTo(w * 0.06f, h * rowBot, w * xLeft, h * rowBot)
+            lineTo(w * xRight, h * rowBot)
+        }
+        drawPath(path, tint, style = Stroke(w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // The steps the path carries, sitting on it.
+        val step = w * 0.25f
+        val centers = listOf(xLeft to rowTop, xRight to rowTop, xLeft to rowMid, xRight to rowBot)
+        for ((centerX, centerY) in centers) {
+            drawRoundRect(
+                tint,
+                Offset(w * centerX - step / 2, h * centerY - step / 2),
+                Size(step, step),
+                CornerRadius(w * 0.06f, w * 0.06f),
+            )
+        }
+        // One, two, three, four — knocked out of the steps.
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            textSize = step * 0.58f
+        }
+        centers.forEachIndexed { index, (centerX, centerY) ->
+            val metrics = paint.fontMetrics
+            drawContext.canvas.nativeCanvas.drawText(
+                "${index + 1}",
+                w * centerX,
+                h * centerY - (metrics.ascent + metrics.descent) / 2,
+                paint,
+            )
+        }
     }
 }
 
