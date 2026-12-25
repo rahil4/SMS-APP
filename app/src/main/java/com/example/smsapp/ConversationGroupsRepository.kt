@@ -35,6 +35,9 @@ internal sealed interface InboxTab {
         private const val SYSTEMS_ID = " systems"
         private const val ARCHIVE_ID = " archive"
 
+        /** Stored for a conversation the user kept out of every category, whatever its messages suggest. */
+        const val NONE_ID = " none"
+
         /** The categories that are there without being made, between the main tab and one's own groups. */
         val defaultCategories = listOf(Chat, Bank, Systems)
 
@@ -48,6 +51,16 @@ internal sealed interface InboxTab {
             Systems -> SYSTEMS_ID
             is Group -> tab.name
             Archive -> ARCHIVE_ID
+        }
+
+        /** The tab a stored id stands for, if any. */
+        fun fromId(id: String): InboxTab? = when (id) {
+            MAIN_ID -> Main
+            CHAT_ID -> Chat
+            BANK_ID -> Bank
+            SYSTEMS_ID -> Systems
+            ARCHIVE_ID -> Archive
+            else -> null
         }
 
         /** The tab's name. The bar wears only icons for the default categories, so their names live in the settings. */
@@ -102,12 +115,25 @@ internal data class ConversationGroups(
     fun isMuted(tab: InboxTab) = InboxTab.id(tab) in mutedNames
 
     /**
+     * The tab a conversation was put in by hand, if it was: one's own group, a default category, or
+     * deliberately none. Null when its messages suggest the category themselves.
+     */
+    fun assignedTabOf(conversation: Conversation): InboxTab? = when (val assigned = groupOf[conversation.key]) {
+        null -> null
+        InboxTab.NONE_ID -> null
+        else -> InboxTab.fromId(assigned) ?: InboxTab.Group(assigned)
+    }
+
+    /** Whether the user has had a say in where this conversation goes. */
+    fun hasAssignedTab(conversation: Conversation): Boolean = conversation.key in groupOf
+
+    /**
      * The tabs that show a conversation. An archived one is only in the archive, and from there it returns to its category.
-     * A group of one's own wins over the category the messages themselves suggest.
+     * What the user assigned wins over the category the messages themselves suggest.
      */
     fun tabsOf(conversation: Conversation): Set<InboxTab> {
         if (conversation.isArchived) return setOf(InboxTab.Archive)
-        val own = groupOf[conversation.key]?.let { InboxTab.Group(it) } ?: autoTabOf(conversation)
+        val own = (if (hasAssignedTab(conversation)) assignedTabOf(conversation) else autoTabOf(conversation))
             ?: return setOf(InboxTab.Main)
         return if (isMainWithoutGroups) setOf(own) else setOf(InboxTab.Main, own)
     }
@@ -115,7 +141,8 @@ internal data class ConversationGroups(
     /** Tells in a list of all conversations where one of them is, if it is not just in the first tab. */
     fun placeOf(conversation: Conversation): String? = when {
         conversation.isArchived -> "بایگانی"
-        else -> groupOf[conversation.key] ?: autoTabOf(conversation)?.let { InboxTab.label(it) }
+        hasAssignedTab(conversation) -> assignedTabOf(conversation)?.let { InboxTab.label(it) }
+        else -> autoTabOf(conversation)?.let { InboxTab.label(it) }
     }
 }
 
@@ -206,7 +233,7 @@ internal object ConversationGroupsRepository {
             // Up to version 0.1.52 these were addresses, so one number can be here in several ways to write it.
             groupOf = stored.keys().asSequence()
                 .associate { address -> conversationKey(address) to stored.optString(address).trim() }
-                .filterValues { it in names },
+                .filterValues { it in names || it in InboxTab.defaultIds || it == InboxTab.NONE_ID },
             mutedNames = preferences.getStringSet(MUTED_GROUPS_KEY, null).orEmpty().toSet(),
             isMainWithoutGroups = names.isNotEmpty() && preferences.getBoolean(MAIN_WITHOUT_GROUPS_KEY, false),
             colors = runCatching { JSONObject(preferences.getString(GROUP_COLORS_KEY, null) ?: "{}") }.getOrDefault(JSONObject())

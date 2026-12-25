@@ -129,6 +129,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -506,6 +507,7 @@ private fun SmsApp(
             var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
+            var showSelectionColourDialog by remember { mutableStateOf(false) }
             var showPermanentDeleteDialog by remember { mutableStateOf(false) }
             // How often the list was changed here, and how many of those changes are stored. A list that was read in between can
             // still be without them, so it is not shown. The next one follows as soon as everything is stored.
@@ -843,6 +845,7 @@ private fun SmsApp(
                     showDeleteSelectionDialog -> showDeleteSelectionDialog = false
                     showConversationDeleteDialog -> showConversationDeleteDialog = false
                     showPermanentDeleteDialog -> showPermanentDeleteDialog = false
+                    showSelectionColourDialog -> showSelectionColourDialog = false
                     selectedMessageIds.isNotEmpty() -> selectedMessageIds = emptySet()
                     isSelectingConversations -> clearConversationSelection()
                     showSearch -> closeSearch()
@@ -861,7 +864,7 @@ private fun SmsApp(
             }
 
             BackHandler(
-                enabled = showAddRecipientNumberDialog || showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog ||
+                enabled = showAddRecipientNumberDialog || showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog || showSelectionColourDialog ||
                     selectedMessageIds.isNotEmpty() || isSelectingConversations || showSearch || showRecipientPicker || showSettings ||
                     showTrash || selectedAddress != null || composingNew || selectedTab != InboxTab.Main,
             ) {
@@ -966,6 +969,14 @@ private fun SmsApp(
                         groups.tabsOf(conversation).forEach { tab -> put(tab, (get(tab) ?: 0) + conversation.unreadCount) }
                     }
                 }
+            }
+            // The categories the chosen conversations belong to, for colouring them together.
+            val selectionTabs = remember(conversations, groups, selectedConversationKeys) {
+                conversations.filter { it.key in selectedConversationKeys }
+                    .mapNotNull { conversation ->
+                        (groups.tabsOf(conversation) - setOf(InboxTab.Main, InboxTab.Archive)).singleOrNull()
+                    }
+                    .distinct()
             }
             // The top bar of the list takes the colour of the tab whose category is chosen. The others keep the usual blue.
             val defaultBarColor = MaterialTheme.colorScheme.primary
@@ -1157,6 +1168,7 @@ private fun SmsApp(
                                     } else {
                                         selectedTab == InboxTab.Archive
                                     }
+                                    TopBarButton("رنگ نوار", enabled = canAct && selectionTabs.isNotEmpty()) { showSelectionColourDialog = true }
                                     TopBarButton("انتقال به گروه", enabled = canAct) { pendingGroupAssignments = selectedConversationKeys }
                                     TopBarButton(if (areArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
                                         archiveConversations(selectedConversationKeys, archived = !areArchived)
@@ -1559,6 +1571,23 @@ private fun SmsApp(
                     dismissButton = {
                         TextButton(onClick = { showDeleteSelectionDialog = false }) { Text("لغو") }
                     },
+                )
+            }
+            if (showSelectionColourDialog) {
+                val usual = GroupBarPalette.first().color
+                GroupColorDialog(
+                    selected = selectionTabs.firstOrNull()?.let { groups.colors[InboxTab.id(it)] }?.let { Color(it) } ?: usual,
+                    onSelect = { color ->
+                        selectionTabs.forEach { tab ->
+                            ConversationGroupsRepository.setGroupColor(
+                                context,
+                                InboxTab.id(tab),
+                                color.takeIf { it != usual }?.toArgb(),
+                            )
+                        }
+                        showSelectionColourDialog = false
+                    },
+                    onDismiss = { showSelectionColourDialog = false },
                 )
             }
             if (showConversationDeleteDialog) {
