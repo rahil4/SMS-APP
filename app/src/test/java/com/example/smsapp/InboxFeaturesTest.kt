@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -158,6 +159,24 @@ abstract class AppTest {
     protected fun longPress(text: String) {
         rule.onNodeWithText(text).performTouchInput { longClick() }
         settle()
+    }
+
+    /** Keeps a finger down on a tab's words for [holdMs] before lifting it. */
+    protected fun hold(tab: String, holdMs: Long) {
+        // A swipe that goes nowhere is a finger held still for holdMs.
+        rule.onNodeWithText(tab).performTouchInput { swipe(center, center, holdMs) }
+        settle()
+    }
+
+    /** Opens a group's menu by holding its name for a second and a half; the hold also chooses the group. */
+    protected fun openGroupMenu(tab: String, probe: String) {
+        hold(tab, 1_500)
+        if (!awaitMaybe(probe, 2_500)) {
+            fail("the menu of «$tab» did not open on a 1.5-second hold («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
+        }
+        if (!tabIsSelected(tab)) {
+            fail("«$probe» is on screen but «$tab» is not the chosen tab; on screen: ${screenTexts()}")
+        }
     }
 
     /** Opens the menu of a tab: the first tap may only select the tab, the second opens its menu. */
@@ -622,7 +641,7 @@ class GroupBarColourTest : AppTest() {
     fun colourIsChosenRememberedCarriedAndPruned() {
         settleLong()
         createGroup("یک")
-        openTabMenu("یک", "رنگ نوار")
+        openGroupMenu("یک", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         chooseSwatch("زرشکی")
@@ -632,11 +651,11 @@ class GroupBarColourTest : AppTest() {
         closeMenu("پیامک", "رنگ نوار")
         recreate()
         settleLong()
-        openTabMenu("یک", "رنگ نوار")
+        openGroupMenu("یک", "رنگ نوار")
         closeMenu("پیامک", "رنگ نوار")
         awaitStatusIcons(false)
         createGroup("دو")
-        openTabMenu("یک", "تغییر نام")
+        openGroupMenu("یک", "تغییر نام")
         clickMenuItem("تغییر نام")
         awaitShown("تغییر نام گروه")
         val nameField = rule.onAllNodes(hasAnyAncestor(isDialog()) and hasSetTextAction())
@@ -645,10 +664,10 @@ class GroupBarColourTest : AppTest() {
         nameField.get(0).performTextInput("سه")
         clickOn("ذخیره")
         settleLong()
-        openTabMenu("سه", "رنگ نوار")
+        openGroupMenu("سه", "رنگ نوار")
         closeMenu("پیامک", "رنگ نوار")
         awaitStatusIcons(false)
-        openTabMenu("دو", "رنگ نوار")
+        openGroupMenu("دو", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         chooseSwatch("نعنایی")
@@ -656,12 +675,12 @@ class GroupBarColourTest : AppTest() {
         awaitGroupColor("دو")
         awaitStatusIcons(true)
         closeMenu("پیامک", "رنگ نوار")
-        openTabMenu("دو", "حذف گروه")
+        openGroupMenu("دو", "حذف گروه")
         clickMenuItem("حذف گروه")
         settle()
         clickOn("حذف گروه")
         settleLong()
-        openTabMenu("سه", "رنگ نوار")
+        openGroupMenu("سه", "رنگ نوار")
         clickMenuItem("رنگ نوار")
         awaitShown("رنگ نوار گروه")
         chooseSwatch("نعنایی")
@@ -669,6 +688,43 @@ class GroupBarColourTest : AppTest() {
         awaitGroupColor("سه")
         awaitStatusIcons(true)
         assertFalse(shown("زرشکی"))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class GroupHoldMenuTest : AppTest() {
+
+    init {
+        seedAll(listOf("0912000001"))
+    }
+
+    @Test
+    fun tappingTheChosenGroupDoesNotOpenItsMenu() {
+        settleLong()
+        createGroup("یک")
+        clickTab("یک")
+        clickTab("یک")
+        if (shown("رنگ نوار")) {
+            fail("a tap on the chosen group opened its menu; on screen: ${screenTexts()}")
+        }
+        hold("یک", 1_000)
+        if (shown("رنگ نوار")) {
+            fail("a one-second hold opened the group's menu; on screen: ${screenTexts()}")
+        }
+    }
+
+    @Test
+    fun holdingTheGroupNameOpensItsMenuAndChoosesTheGroup() {
+        settleLong()
+        createGroup("یک")
+        clickTab("همه")
+        if (tabIsSelected("یک")) fail("the group is chosen after all; on screen: ${screenTexts()}")
+        hold("یک", 1_500)
+        awaitShown("رنگ نوار")
+        if (!tabIsSelected("یک")) fail("the group's menu is open but the group is not chosen; on screen: ${screenTexts()}")
+        closeMenu("پیامک", "رنگ نوار")
     }
 }
 
