@@ -583,8 +583,8 @@ internal fun GroupNameDialog(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     option.glyph(
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(24.dp),
+                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Modifier.size(24.dp),
                                     )
                                 }
                             }
