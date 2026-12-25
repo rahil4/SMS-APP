@@ -107,6 +107,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 
 /** The colours a group's top bar can take. The first is the usual blue, so choosing it is the way back to it. */
@@ -135,9 +136,9 @@ internal val GroupBarPalette = listOf(
 internal fun barContentColor(bar: Color): Color = if (bar.luminance() > 0.3f) Color(0xFF14181C) else Color.White
 
 /**
- * The tabs at the bottom of the blue bar. The open main tab's menu opens on one more tap; a group's menu opens on a hold of a
- * second and a half on its name, so the name wears no arrow. The archive keeps its place at the end
- * while the others scroll.
+ * The tabs at the bottom of the blue bar, left to right: the main tab, the default categories, one's own
+ * groups, and the archive pinned at the end while the others scroll. The open main tab's menu opens on one
+ * more tap; a category's menu opens on a hold of a second and a half on its picture, so no picture wears an arrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,9 +155,11 @@ internal fun InboxTabs(
     val context = LocalContext.current
     var renamedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var deletedGroup by rememberSaveable { mutableStateOf<String?>(null) }
-    var coloringGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var coloringTab by remember { mutableStateOf<InboxTab?>(null) }
     val contentColor = barContentColor(barColor)
 
+    // Left to right, whatever the language of the screen: main, chat, bank, systems, one's own, archive.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -192,10 +195,33 @@ internal fun InboxTabs(
                 }
                 MenuItem("گروه جدید") { close(); onCreateGroup() }
             }
+            InboxTab.defaultCategories.filter { groups.isVisible(it) }.forEach { tab ->
+                key(InboxTab.id(tab)) {
+                    LabelTab(
+                        label = InboxTab.label(tab),
+                        icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(21.dp)) },
+                        unreadCount = unreadCounts[tab] ?: 0,
+                        isMuted = groups.isMuted(tab),
+                        isSelected = selected == tab,
+                        isEnabled = isEnabled,
+                        menuOnLongPress = true,
+                        contentColor = contentColor,
+                        onSelect = { onSelect(tab) },
+                    ) { close ->
+                        SwitchItem("بی‌صدا", groups.isMuted(tab)) { ConversationGroupsRepository.setMuted(context, InboxTab.id(tab), it) }
+                        SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(tab)) {
+                            ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(tab), it)
+                        }
+                        MenuItem("رنگ نوار") { close(); coloringTab = tab }
+                    }
+                }
+            }
             groups.names.forEachIndexed { index, name ->
                 key(name) {
+                  if (groups.isVisible(InboxTab.Group(name))) {
                     LabelTab(
                         label = name,
+                        icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(21.dp)) },
                         unreadCount = unreadCounts[InboxTab.Group(name)] ?: 0,
                         isMuted = name in groups.mutedNames,
                         isSelected = selected == InboxTab.Group(name),
@@ -211,16 +237,17 @@ internal fun InboxTabs(
                             ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Group(name)), it)
                         }
                         MenuItem("تغییر نام") { close(); renamedGroup = name }
-                        MenuItem("رنگ نوار") { close(); coloringGroup = name }
+                        MenuItem("رنگ نوار") { close(); coloringTab = InboxTab.Group(name) }
                         // The menu stays open for these two, because the tab can have more than one place to go.
-                        MenuItem("بردن به راست", enabled = index > 0) {
+                        MenuItem("بردن به چپ", enabled = index > 0) {
                             ConversationGroupsRepository.moveGroup(context, name, towardsFirst = true)
                         }
-                        MenuItem("بردن به چپ", enabled = index < groups.names.lastIndex) {
+                        MenuItem("بردن به راست", enabled = index < groups.names.lastIndex) {
                             ConversationGroupsRepository.moveGroup(context, name, towardsFirst = false)
                         }
                         MenuItem("حذف گروه", color = MaterialTheme.colorScheme.error) { close(); deletedGroup = name }
                     }
+                  }
                 }
             }
         }
@@ -252,14 +279,16 @@ internal fun InboxTabs(
             }
         }
     }
+    }
 
     renamedGroup?.let { name ->
         GroupNameDialog(
             title = "تغییر نام گروه",
             confirmLabel = "ذخیره",
             initialName = name,
-            onConfirm = { newName ->
-                ConversationGroupsRepository.renameGroup(context, name, newName).also { isRenamed ->
+            initialIconId = groups.icons[name] ?: DEFAULT_CATEGORY_ICON_ID,
+            onConfirm = { newName, iconId ->
+                ConversationGroupsRepository.renameGroup(context, name, newName, iconId).also { isRenamed ->
                     if (isRenamed) {
                         renamedGroup = null
                         onSelect(InboxTab.Group(newName.trim()))
@@ -284,15 +313,15 @@ internal fun InboxTabs(
             dismissButton = { TextButton(onClick = { deletedGroup = null }) { Text("لغو") } },
         )
     }
-    coloringGroup?.let { name ->
+    coloringTab?.let { tab ->
         val usual = GroupBarPalette.first().color
         GroupColorDialog(
-            selected = groups.colors[name]?.let { Color(it) } ?: usual,
+            selected = groups.colors[InboxTab.id(tab)]?.let { Color(it) } ?: usual,
             onSelect = { color ->
-                ConversationGroupsRepository.setGroupColor(context, name, color.takeIf { it != usual }?.toArgb())
-                coloringGroup = null
+                ConversationGroupsRepository.setGroupColor(context, InboxTab.id(tab), color.takeIf { it != usual }?.toArgb())
+                coloringTab = null
             },
-            onDismiss = { coloringGroup = null },
+            onDismiss = { coloringTab = null },
         )
     }
 }
@@ -504,21 +533,23 @@ private fun SwitchItem(label: String, isOn: Boolean, onChange: (Boolean) -> Unit
     )
 }
 
-/** [onConfirm] tells whether the name can be used. */
+/** [onConfirm] tells whether the name can be used. The picture is picked among the generic ones. */
 @Composable
 internal fun GroupNameDialog(
     title: String,
     confirmLabel: String,
     initialName: String = "",
-    onConfirm: (String) -> Boolean,
+    initialIconId: String = DEFAULT_CATEGORY_ICON_ID,
+    onConfirm: (String, String) -> Boolean,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     var name by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(initialName, selection = TextRange(initialName.length)))
     }
+    var selectedIcon by rememberSaveable { mutableStateOf(initialIconId) }
     fun confirm() {
-        if (!onConfirm(name.text)) Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
+        if (!onConfirm(name.text, selectedIcon)) Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -527,15 +558,41 @@ internal fun GroupNameDialog(
             val focusRequester = remember { FocusRequester() }
             // The content of a dialog is composed on its own, so outside of it the field may not be there yet.
             LaunchedEffect(Unit) { focusRequester.requestFocus() }
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                modifier = Modifier.focusRequester(focusRequester),
-                label = { Text("نام گروه") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { confirm() }),
-                singleLine = true,
-            )
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.focusRequester(focusRequester),
+                    label = { Text("نام گروه") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { confirm() }),
+                    singleLine = true,
+                )
+                Text("آیکون", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GenericCategoryIcons.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            row.forEach { option ->
+                                val isSelected = option.id == selectedIcon
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .then(if (isSelected) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
+                                        .selectable(selected = isSelected, role = Role.RadioButton) { selectedIcon = option.id }
+                                        .semantics { contentDescription = option.label },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    option.glyph(
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
         confirmButton = { TextButton(onClick = ::confirm) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },

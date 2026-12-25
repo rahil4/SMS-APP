@@ -70,6 +70,12 @@ internal data class Conversation(
     val isPinned: Boolean = false,
     val isArchived: Boolean = false,
     val draft: String? = null,
+    /** The two sides have both written: the mark of a chat, not a notice. */
+    val hasOutgoing: Boolean = false,
+    val hasIncoming: Boolean = false,
+    /** Some message in it speaks of a bank's business, or of a system's. */
+    val hasBankText: Boolean = false,
+    val hasSystemText: Boolean = false,
 ) {
     /** Tells conversations apart. The address can change to another way to write the same number. */
     val key: String = conversationKey(address)
@@ -152,15 +158,24 @@ internal object SmsRepository {
         val pinned = storedConversations(context, PINNED_CONVERSATIONS_KEY)
         val archived = if (inTrash) emptySet() else archivedConversations(context)
         val unreadCounts = mutableMapOf<String, Int>()
+        val outgoingKeys = mutableSetOf<String>()
+        val incomingKeys = mutableSetOf<String>()
+        val bankTextKeys = mutableSetOf<String>()
+        val systemTextKeys = mutableSetOf<String>()
         val conversations = LinkedHashMap<String, Conversation>()
         // This goes through every message on the phone, so the texts follow later, only for the messages that the list shows.
-        val columns = arrayOf(BaseColumns._ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ)
+        val columns = arrayOf(BaseColumns._ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ, Telephony.Sms.BODY)
         readMessages(context, columns, order = NEWEST_FIRST) { cursor ->
             val messageId = cursor.getLong(0)
             val address = cursor.getString(1)?.takeIf(String::isNotBlank) ?: UNKNOWN_SENDER
             val date = cursor.getLong(2)
             if (!isListed(address, messageId, date)) return@readMessages
             val key = conversationKey(address)
+            val type = cursor.getInt(3)
+            if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) incomingKeys += key else outgoingKeys += key
+            val body = cursor.getString(5).orEmpty()
+            if (containsBankWords(body)) bankTextKeys += key
+            if (containsSystemWords(body)) systemTextKeys += key
             val conversation = conversations.getOrPut(key) {
                 Conversation(address, displayName = null, lastMessage = "", date, messageId, isPinned = key in pinned)
             }
@@ -187,9 +202,59 @@ internal object SmsRepository {
                     lastMessage = texts[conversation.messageId].orEmpty(),
                     unreadCount = unreadCounts[key] ?: 0,
                     isArchived = key in archived,
+                    hasOutgoing = key in outgoingKeys,
+                    hasIncoming = key in incomingKeys,
+                    hasBankText = key in bankTextKeys,
+                    hasSystemText = key in systemTextKeys,
                 )
             }
             .sortedByDescending { it.isPinned }
+    }
+
+    /**
+     * The default category of the conversation with [address], for the moment a message arrives:
+     * its newest messages are read and handed to [autoTabOf].
+     */
+    fun autoTabForAddress(context: Context, address: String): InboxTab? {
+        var hasOutgoing = false
+        var hasIncoming = false
+        var hasBankText = false
+        var hasSystemText = false
+        var lastBody = ""
+        val columns = arrayOf(Telephony.Sms.TYPE, Telephony.Sms.BODY)
+        val newest = runCatching {
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                columns,
+                "${Telephony.Sms.ADDRESS} = ?",
+                arrayOf(address),
+                "${Telephony.Sms.DATE} DESC",
+            )
+        }.getOrNull() ?: return null
+        newest.use { cursor ->
+            var read = 0
+            while (cursor.moveToNext() && read < 50) {
+                read++
+                val body = cursor.getString(1).orEmpty()
+                if (read == 1) lastBody = body
+                if (cursor.getInt(0) == Telephony.Sms.MESSAGE_TYPE_INBOX) hasIncoming = true else hasOutgoing = true
+                if (containsBankWords(body)) hasBankText = true
+                if (containsSystemWords(body)) hasSystemText = true
+            }
+        }
+        return autoTabOf(
+            Conversation(
+                address = address,
+                displayName = contactNames(context)(address),
+                lastMessage = lastBody,
+                date = 0,
+                messageId = 0,
+                hasOutgoing = hasOutgoing,
+                hasIncoming = hasIncoming,
+                hasBankText = hasBankText,
+                hasSystemText = hasSystemText,
+            ),
+        )
     }
 
     private fun messageTexts(context: Context, messageIds: List<Long>): Map<Long, String> = buildMap {
@@ -249,6 +314,10 @@ internal object SmsRepository {
                         messageId = it.getLong(0),
                         isPinned = key in pinned,
                         isArchived = key in archived,
+                        hasOutgoing = it.getInt(4) != Telephony.Sms.MESSAGE_TYPE_INBOX,
+                        hasIncoming = it.getInt(4) == Telephony.Sms.MESSAGE_TYPE_INBOX,
+                        hasBankText = containsBankWords(body),
+                        hasSystemText = containsSystemWords(body),
                     )
                 }
             }

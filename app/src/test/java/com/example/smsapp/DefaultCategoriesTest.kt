@@ -1,0 +1,112 @@
+package com.example.smsapp
+
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The default categories stand in the bar as pictures only, left to right after the main tab:
+ * chat, bank, systems, one's own groups, then the archive. Their names live in the settings,
+ * where each can be switched off.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DefaultCategoriesTest : AppTest() {
+
+    init {
+        world.seed("09120001111", "سلام، خوبی؟")
+        world.seed("09120002222", "پیام ارسالی من", incoming = false)
+        world.seed("09120002222", "جواب سلام")
+        world.seed("1000456", "تراکنش: خرید از فروشگاه. موجودی شما اعلام شد.", unread = true)
+        world.seed("ShopInfo", "تخفیف ویژهٔ امروز فروشگاه", unread = true)
+    }
+
+    private fun centreXOf(description: String): Float {
+        val nodes = rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes()
+        if (nodes.isEmpty()) fail("no tab answers to «$description»; on screen: ${screenTexts()}")
+        return nodes.first().boundsInRoot.center.x
+    }
+
+    @Test
+    fun theDefaultTabsWearNoWordsAndStandInTheirOrder() {
+        settleLong()
+        for (name in listOf("چت", "بانک", "سامانه‌ها")) {
+            if (rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()) {
+                fail("the bar says «$name» in words; on screen: ${screenTexts()}")
+            }
+        }
+        val positions = listOf("همه", "چت", "بانک", "سامانه‌ها", "بایگانی").map { centreXOf(it) }
+        assertEquals(positions.sorted(), positions)
+    }
+
+    @Test
+    fun theBankTabShowsOnlyTheBank() {
+        settleLong()
+        clickTab("بانک")
+        assertShown("1000456")
+        assertGone("09120001111")
+        assertGone("09120002222")
+        assertGone("ShopInfo")
+    }
+
+    @Test
+    fun theChatTabShowsTheTwoWayThreads() {
+        settleLong()
+        clickTab("چت")
+        assertShown("09120002222")
+        assertGone("09120001111")
+        assertGone("1000456")
+    }
+
+    @Test
+    fun hidingTheBankInTheSettingsHidesItsTab() {
+        settleLong()
+        clickIcon("گزینه‌های بیشتر")
+        clickOn("تنظیمات")
+        settleLong()
+        assertShown("چت")
+        assertShown("بانک")
+        assertShown("سامانه‌ها")
+        rule.onNodeWithContentDescription("بانک را نشان بده").performTouchInput { click(center) }
+        settle()
+        clickIcon("بازگشت")
+        settleLong()
+        if (rule.onAllNodesWithContentDescription("بانک").fetchSemanticsNodes().isNotEmpty()) {
+            fail("the bank's tab is still in the bar while its picture is switched off; on screen: ${screenTexts()}")
+        }
+        if (rule.onAllNodesWithContentDescription("همه").fetchSemanticsNodes().isEmpty()) {
+            fail("the main tab vanished with the bank's; on screen: ${screenTexts()}")
+        }
+        assertTrue(InboxTab.id(InboxTab.Bank) in ConversationGroupsRepository.load(rule.activity).hiddenTabs)
+    }
+
+    @Test
+    fun aNewGroupCanWearAPickedIcon() {
+        settleLong()
+        openTabMenu("همه", "گروه جدید")
+        clickMenuItem("گروه جدید")
+        rule.onNodeWithText("نام گروه").performTextInput("خریدها")
+        settle()
+        clickIcon("ستاره")
+        clickOn("ایجاد")
+        awaitIconShown("بستن افزودن گفتگو")
+        clickIcon("بستن افزودن گفتگو")
+        settleLong()
+        assertEquals("star", ConversationGroupsRepository.load(rule.activity).icons["خریدها"])
+        if (rule.onAllNodesWithContentDescription("خریدها").fetchSemanticsNodes().isEmpty()) {
+            fail("the new group's tab answers to no name; on screen: ${screenTexts()}")
+        }
+    }
+}
