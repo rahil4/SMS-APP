@@ -9,39 +9,60 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 
 /**
- * How big the message texts are: what pinching chose, from half to three times the normal size. One number carries both the
- * list's preview and the messages of a conversation, and it is remembered between visits.
+ * One saved text size: what pinching chose on one screen, from half to three times the normal size. The list and the
+ * conversation each keep their own store, so a pinch in one never moves the other.
  */
-internal object FontZoom {
-    const val Min = 0.5f
-    const val Max = 3f
-    private const val PREFERENCES_NAME = "font_zoom"
-    private const val KEY = "scale"
-
+internal class FontZoomStore(private val key: String) {
     val scale = mutableStateOf(1f)
 
     fun load(context: Context) {
-        scale.value = preferences(context).getFloat(KEY, 1f).coerceIn(Min, Max)
+        val preferences = preferences(context)
+        // Older versions saved a single number shared by both screens; both stores start from it, so nobody's chosen
+        // size resets on update.
+        val saved = if (preferences.contains(key)) preferences.getFloat(key, 1f) else preferences.getFloat(LEGACY_KEY, 1f)
+        scale.value = saved.coerceIn(FontZoom.Min, FontZoom.Max)
     }
 
     /** Called while the fingers move; the preferences hear about it only when the pinch ends. */
     fun zoomBy(factor: Float) {
-        scale.value = (scale.value * factor).coerceIn(Min, Max)
+        scale.value = (scale.value * factor).coerceIn(FontZoom.Min, FontZoom.Max)
     }
 
     fun persist(context: Context) {
-        preferences(context).edit().putFloat(KEY, scale.value).apply()
+        preferences(context).edit().putFloat(key, scale.value).apply()
     }
 
     private fun preferences(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+    private companion object {
+        const val PREFERENCES_NAME = "font_zoom"
+        const val LEGACY_KEY = "scale"
+    }
+}
+
+/** The two zooms of the app: each screen pinches on its own and remembers its own size. */
+internal object FontZoom {
+    const val Min = 0.5f
+    const val Max = 3f
+
+    /** The messages page: the contact's name and the preview under it. */
+    val list = FontZoomStore("list")
+
+    /** The conversation: the message bubbles. */
+    val thread = FontZoomStore("thread")
+
+    fun load(context: Context) {
+        list.load(context)
+        thread.load(context)
+    }
 }
 
 /**
- * Two fingers pressed apart make the texts bigger, pressed together smaller. Only a real pinch is taken — one finger is left
- * to scroll the list as always.
+ * Two fingers pressed apart make this store's texts bigger, pressed together smaller. Only a real pinch is taken — one
+ * finger is left to scroll the list as always.
  */
-internal fun Modifier.pinchToZoomFont(context: Context): Modifier = pointerInput(Unit) {
+internal fun Modifier.pinchToZoomFont(context: Context, store: FontZoomStore): Modifier = pointerInput(store) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
         var lastSpread: Float? = null
@@ -50,7 +71,7 @@ internal fun Modifier.pinchToZoomFont(context: Context): Modifier = pointerInput
             val event = awaitPointerEvent()
             val pressed = event.changes.filter { it.pressed }
             if (pressed.isEmpty()) {
-                if (pinched) FontZoom.persist(context)
+                if (pinched) store.persist(context)
                 break
             }
             if (pressed.size < 2) {
@@ -62,7 +83,7 @@ internal fun Modifier.pinchToZoomFont(context: Context): Modifier = pointerInput
             if (spread <= 0f) continue
             lastSpread?.let { previous ->
                 if (previous > 0f) {
-                    FontZoom.zoomBy(spread / previous)
+                    store.zoomBy(spread / previous)
                     pinched = true
                 }
             }

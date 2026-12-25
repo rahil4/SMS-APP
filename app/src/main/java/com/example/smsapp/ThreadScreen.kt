@@ -392,7 +392,7 @@ private fun MessageList(
 
     // Reversed, so a conversation opens at its newest message without scrolling through all of it.
     LazyColumn(
-        modifier = modifier.pinchToZoomFont(context),
+        modifier = modifier.pinchToZoomFont(context, FontZoom.thread),
         state = listState,
         reverseLayout = true,
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 14.dp),
@@ -545,7 +545,7 @@ private fun MessageBubble(
                 onLongClick = onLongPress,
             )
             .padding(start = startPadding, top = 5.dp, end = endPadding, bottom = 5.dp),
-        style = MessageTextStyle.copy(fontSize = MessageTextStyle.fontSize * FontZoom.scale.value),
+        style = MessageTextStyle.copy(fontSize = MessageTextStyle.fontSize * FontZoom.thread.scale.value),
         onTextLayout = { textLayout = it },
     )
 
