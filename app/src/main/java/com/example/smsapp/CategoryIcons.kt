@@ -342,6 +342,206 @@ internal fun BagGlyph(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+internal fun BellGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.30f, h * 0.80f)
+                lineTo(w * 0.30f, h * 0.44f)
+                cubicTo(w * 0.30f, h * 0.24f, w * 0.40f, h * 0.16f, w * 0.50f, h * 0.16f)
+                cubicTo(w * 0.60f, h * 0.16f, w * 0.70f, h * 0.24f, w * 0.70f, h * 0.44f)
+                lineTo(w * 0.70f, h * 0.80f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(tint, Offset(w * 0.22f, h * 0.80f), Offset(w * 0.78f, h * 0.80f), stroke, StrokeCap.Round)
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.42f, h * 0.80f)
+                quadraticBezierTo(w * 0.50f, h * 0.92f, w * 0.58f, h * 0.80f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+internal fun GlobeGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawCircle(tint, radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.5f), style = Stroke(stroke))
+        drawOval(
+            color = tint,
+            topLeft = Offset(w * 0.36f, h * 0.16f),
+            size = Size(w * 0.28f, h * 0.68f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(tint, Offset(w * 0.16f, h * 0.5f), Offset(w * 0.84f, h * 0.5f), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun PhoneGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.29f, h * 0.13f),
+            size = Size(w * 0.42f, h * 0.74f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.09f, w * 0.09f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(tint, Offset(w * 0.45f, h * 0.22f), Offset(w * 0.55f, h * 0.22f), stroke, StrokeCap.Round)
+        drawCircle(tint, radius = w * 0.035f, center = Offset(w * 0.5f, h * 0.78f))
+    }
+}
+
+@Composable
+internal fun MailGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.26f),
+            size = Size(w * 0.70f, h * 0.48f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.17f, h * 0.30f)
+                lineTo(w * 0.50f, h * 0.56f)
+                lineTo(w * 0.83f, h * 0.30f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+internal fun MusicGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        fun stem(x: Float, y1: Float, y2: Float) =
+            drawLine(tint, Offset(w * x, h * y1), Offset(w * x, h * y2), stroke, StrokeCap.Round)
+        stem(0.40f, 0.30f, 0.66f)
+        stem(0.76f, 0.24f, 0.60f)
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.40f, h * 0.26f)
+                lineTo(w * 0.76f, h * 0.20f)
+                lineTo(w * 0.76f, h * 0.34f)
+                lineTo(w * 0.40f, h * 0.40f)
+                close()
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.31f, h * 0.70f), style = Stroke(stroke))
+        drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.67f, h * 0.64f), style = Stroke(stroke))
+    }
+}
+
+@Composable
+internal fun CarGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.18f, h * 0.68f)
+                lineTo(w * 0.24f, h * 0.50f)
+                lineTo(w * 0.34f, h * 0.42f)
+                lineTo(w * 0.66f, h * 0.42f)
+                lineTo(w * 0.76f, h * 0.50f)
+                lineTo(w * 0.82f, h * 0.68f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Join),
+        )
+        drawLine(tint, Offset(w * 0.5f, h * 0.42f), Offset(w * 0.5f, h * 0.54f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.14f, h * 0.78f), Offset(w * 0.23f, h * 0.78f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.42f, h * 0.78f), Offset(w * 0.58f, h * 0.78f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.77f, h * 0.78f), Offset(w * 0.86f, h * 0.78f), stroke, StrokeCap.Round)
+        drawCircle(tint, radius = w * 0.085f, center = Offset(w * 0.32f, h * 0.74f), style = Stroke(stroke))
+        drawCircle(tint, radius = w * 0.085f, center = Offset(w * 0.68f, h * 0.74f), style = Stroke(stroke))
+    }
+}
+
+@Composable
+internal fun GiftGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.23f, h * 0.46f),
+            size = Size(w * 0.54f, h * 0.38f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(tint, Offset(w * 0.16f, h * 0.46f), Offset(w * 0.84f, h * 0.46f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.5f, h * 0.46f), Offset(w * 0.5f, h * 0.84f), stroke, StrokeCap.Round)
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.50f, h * 0.46f)
+                quadraticBezierTo(w * 0.30f, h * 0.22f, w * 0.24f, h * 0.34f)
+                quadraticBezierTo(w * 0.28f, h * 0.46f, w * 0.50f, h * 0.46f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.50f, h * 0.46f)
+                quadraticBezierTo(w * 0.70f, h * 0.22f, w * 0.76f, h * 0.34f)
+                quadraticBezierTo(w * 0.72f, h * 0.46f, w * 0.50f, h * 0.46f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+internal fun CameraGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.36f),
+            size = Size(w * 0.70f, h * 0.44f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.07f, w * 0.07f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.40f, h * 0.27f),
+            size = Size(w * 0.20f, h * 0.09f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawCircle(tint, radius = w * 0.13f, center = Offset(w * 0.5f, h * 0.58f), style = Stroke(stroke))
+        drawCircle(tint, radius = w * 0.03f, center = Offset(w * 0.5f, h * 0.58f))
+    }
+}
+
 /** One of the pictures a category of one's own can wear. */
 internal data class CategoryIconOption(
     val id: String,
@@ -361,6 +561,14 @@ internal val GenericCategoryIcons = listOf(
     CategoryIconOption("tag", "برچسب") { tint, modifier -> TagGlyph(tint, modifier) },
     CategoryIconOption("folder", "پوشه") { tint, modifier -> FolderGlyph(tint, modifier) },
     CategoryIconOption("bag", "خرید") { tint, modifier -> BagGlyph(tint, modifier) },
+    CategoryIconOption("bell", "زنگ") { tint, modifier -> BellGlyph(tint, modifier) },
+    CategoryIconOption("globe", "دنیا") { tint, modifier -> GlobeGlyph(tint, modifier) },
+    CategoryIconOption("phone", "تلفن") { tint, modifier -> PhoneGlyph(tint, modifier) },
+    CategoryIconOption("mail", "نامه") { tint, modifier -> MailGlyph(tint, modifier) },
+    CategoryIconOption("music", "موسیقی") { tint, modifier -> MusicGlyph(tint, modifier) },
+    CategoryIconOption("car", "ماشین") { tint, modifier -> CarGlyph(tint, modifier) },
+    CategoryIconOption("gift", "هدیه") { tint, modifier -> GiftGlyph(tint, modifier) },
+    CategoryIconOption("camera", "دوربین") { tint, modifier -> CameraGlyph(tint, modifier) },
 )
 
 internal fun genericCategoryIcon(id: String?): CategoryIconOption =

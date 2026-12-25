@@ -135,9 +135,9 @@ internal val GroupBarPalette = listOf(
 internal fun barContentColor(bar: Color): Color = if (bar.luminance() > 0.3f) Color(0xFF14181C) else Color.White
 
 /**
- * The tabs at the bottom of the blue bar, left to right: the main tab, the default categories, one's own
- * groups, and the archive pinned at the end while the others scroll. The open main tab's menu opens on one
- * more tap; a category's menu opens on a hold of a second and a half on its picture, so no picture wears an arrow.
+ * The tabs at the bottom of the blue bar, from the right: the main tab, the default categories, one's own
+ * groups, and the archive last of all, in the same scrolling row. The open main tab's menu opens on one more
+ * tap; a category's menu opens on a hold of one second on its picture, so no picture wears an arrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,8 +157,6 @@ internal fun InboxTabs(
     var coloringTab by remember { mutableStateOf<InboxTab?>(null) }
     val contentColor = barContentColor(barColor)
 
-    // Left to right, whatever the language of the screen: main, chat, bank, systems, one's own, archive.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -169,13 +167,13 @@ internal fun InboxTabs(
             .height(IntrinsicSize.Min)
             .alpha(if (isEnabled) 1f else 0.5f),
     ) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 4.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp)) {
             LabelTab(
                 label = if (groups.isMainWithoutGroups) "اصلی" else "همه",
                 icon = {
                     InboxGlyph(
                         tint = tabColor(selected == InboxTab.Main, contentColor),
-                        modifier = Modifier.size(21.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                 },
                 unreadCount = unreadCounts[InboxTab.Main] ?: 0,
@@ -198,7 +196,7 @@ internal fun InboxTabs(
                 key(InboxTab.id(tab)) {
                     LabelTab(
                         label = InboxTab.label(tab),
-                        icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(21.dp)) },
+                        icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(26.dp)) },
                         unreadCount = unreadCounts[tab] ?: 0,
                         isMuted = groups.isMuted(tab),
                         isSelected = selected == tab,
@@ -220,7 +218,7 @@ internal fun InboxTabs(
                   if (groups.isVisible(InboxTab.Group(name))) {
                     LabelTab(
                         label = name,
-                        icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(21.dp)) },
+                        icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(26.dp)) },
                         unreadCount = unreadCounts[InboxTab.Group(name)] ?: 0,
                         isMuted = name in groups.mutedNames,
                         isSelected = selected == InboxTab.Group(name),
@@ -238,10 +236,10 @@ internal fun InboxTabs(
                         MenuItem("تغییر نام") { close(); renamedGroup = name }
                         MenuItem("رنگ نوار") { close(); coloringTab = InboxTab.Group(name) }
                         // The menu stays open for these two, because the tab can have more than one place to go.
-                        MenuItem("بردن به چپ", enabled = index > 0) {
+                        MenuItem("بردن به راست", enabled = index > 0) {
                             ConversationGroupsRepository.moveGroup(context, name, towardsFirst = true)
                         }
-                        MenuItem("بردن به راست", enabled = index < groups.names.lastIndex) {
+                        MenuItem("بردن به چپ", enabled = index < groups.names.lastIndex) {
                             ConversationGroupsRepository.moveGroup(context, name, towardsFirst = false)
                         }
                         MenuItem("حذف گروه", color = MaterialTheme.colorScheme.error) { close(); deletedGroup = name }
@@ -249,8 +247,7 @@ internal fun InboxTabs(
                   }
                 }
             }
-        }
-        // A picture leaves more room for the groups than its name would.
+        // The archive stands with the categories, last in the same row; a picture leaves room for them.
         val isArchiveSelected = selected == InboxTab.Archive
         val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
         var isArchiveMenuOpen by remember { mutableStateOf(false) }
@@ -265,7 +262,7 @@ internal fun InboxTabs(
                 Box {
                     ArchiveGlyph(
                         tint = tabColor(isArchiveSelected, contentColor),
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp).size(21.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(26.dp)
                             .semantics { contentDescription = "بایگانی" },
                     )
                     if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
@@ -277,7 +274,7 @@ internal fun InboxTabs(
                 }
             }
         }
-    }
+        }
     }
 
     renamedGroup?.let { name ->
@@ -374,7 +371,7 @@ private fun LabelTab(
     onSelect: () -> Unit,
     isMuted: Boolean = false,
     position: Int = 0,
-    /** A group's tab: its menu opens on a 1.5-second hold on its name instead of a tap, and it wears no arrow. */
+    /** A group's tab: its menu opens on a 1-second hold on its picture instead of a tap, and it wears no arrow. */
     menuOnLongPress: Boolean = false,
     /** When the tab wears a picture instead of its words, the words become its name for screen readers. */
     icon: (@Composable () -> Unit)? = null,
@@ -435,7 +432,7 @@ private fun Tab(
     val originalViewConfiguration = LocalViewConfiguration.current
     val holdViewConfiguration = remember(originalViewConfiguration) {
         object : ViewConfiguration by originalViewConfiguration {
-            override val longPressTimeoutMillis: Long = 1_500L
+            override val longPressTimeoutMillis: Long = 1_000L
         }
     }
     if (onLongPress != null) {
@@ -557,7 +554,7 @@ internal fun GroupNameDialog(
             val focusRequester = remember { FocusRequester() }
             // The content of a dialog is composed on its own, so outside of it the field may not be there yet.
             LaunchedEffect(Unit) { focusRequester.requestFocus() }
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -584,7 +581,7 @@ internal fun GroupNameDialog(
                                 ) {
                                     option.glyph(
                                         if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        Modifier.size(24.dp),
+                                        Modifier.size(28.dp),
                                     )
                                 }
                             }

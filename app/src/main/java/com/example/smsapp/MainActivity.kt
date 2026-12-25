@@ -2322,7 +2322,7 @@ private fun CategorySettingRow(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabGlyph(tab, groups, MaterialTheme.colorScheme.onSurface, Modifier.size(22.dp))
+        tabGlyph(tab, groups, MaterialTheme.colorScheme.onSurface, Modifier.size(26.dp))
         Text(
             InboxTab.label(tab),
             Modifier.padding(start = 12.dp).weight(1f),
