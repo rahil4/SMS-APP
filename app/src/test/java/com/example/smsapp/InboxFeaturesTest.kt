@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -162,12 +163,8 @@ abstract class AppTest {
 
     /** Keeps a finger down on a tab's words for [holdMs] before lifting it. */
     protected fun hold(tab: String, holdMs: Long) {
-        rule.onNodeWithText(tab).performTouchInput {
-            down()
-            advanceTimeBy(holdMs)
-            advanceTimeByFrame()
-            up()
-        }
+        // A swipe that goes nowhere is a finger held still for holdMs.
+        rule.onNodeWithText(tab).performTouchInput { swipe(center, center, holdMs) }
         settle()
     }
 
