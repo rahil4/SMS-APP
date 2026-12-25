@@ -232,7 +232,7 @@ internal object ConversationGroupsRepository {
             names = names,
             // Up to version 0.1.52 these were addresses, so one number can be here in several ways to write it.
             groupOf = stored.keys().asSequence()
-                .associate { address -> conversationKey(address) to stored.optString(address).trim() }
+                .associate { address -> conversationKey(address) to stored.optString(address) }
                 .filterValues { it in names || it in InboxTab.defaultIds || it == InboxTab.NONE_ID },
             mutedNames = preferences.getStringSet(MUTED_GROUPS_KEY, null).orEmpty().toSet(),
             isMainWithoutGroups = names.isNotEmpty() && preferences.getBoolean(MAIN_WITHOUT_GROUPS_KEY, false),

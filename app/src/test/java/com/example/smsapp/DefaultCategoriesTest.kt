@@ -130,6 +130,7 @@ class DefaultCategoriesTest : AppTest() {
     fun colouringChosenConversationsRepaintsTheirCategories() {
         settleLong()
         longPress("1000456")
+        clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         rule.onNodeWithText("09120002222").performClick()
         settle()
         clickOn("رنگ نوار")
