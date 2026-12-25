@@ -353,14 +353,14 @@ internal data class CategoryIconOption(
 internal const val DEFAULT_CATEGORY_ICON_ID = "folder"
 
 internal val GenericCategoryIcons = listOf(
-    CategoryIconOption("star", "ستاره", ::StarGlyph),
-    CategoryIconOption("heart", "قلب", ::HeartGlyph),
-    CategoryIconOption("home", "خانه", ::HomeGlyph),
-    CategoryIconOption("briefcase", "کیف", ::BriefcaseGlyph),
-    CategoryIconOption("people", "افراد", ::PeopleGlyph),
-    CategoryIconOption("tag", "برچسب", ::TagGlyph),
-    CategoryIconOption("folder", "پوشه", ::FolderGlyph),
-    CategoryIconOption("bag", "خرید", ::BagGlyph),
+    CategoryIconOption("star", "ستاره") { tint, modifier -> StarGlyph(tint, modifier) },
+    CategoryIconOption("heart", "قلب") { tint, modifier -> HeartGlyph(tint, modifier) },
+    CategoryIconOption("home", "خانه") { tint, modifier -> HomeGlyph(tint, modifier) },
+    CategoryIconOption("briefcase", "کیف") { tint, modifier -> BriefcaseGlyph(tint, modifier) },
+    CategoryIconOption("people", "افراد") { tint, modifier -> PeopleGlyph(tint, modifier) },
+    CategoryIconOption("tag", "برچسب") { tint, modifier -> TagGlyph(tint, modifier) },
+    CategoryIconOption("folder", "پوشه") { tint, modifier -> FolderGlyph(tint, modifier) },
+    CategoryIconOption("bag", "خرید") { tint, modifier -> BagGlyph(tint, modifier) },
 )
 
 internal fun genericCategoryIcon(id: String?): CategoryIconOption =
