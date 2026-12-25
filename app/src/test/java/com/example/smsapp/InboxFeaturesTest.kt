@@ -173,11 +173,11 @@ abstract class AppTest {
         settle()
     }
 
-    /** Opens a group's menu by holding its name for a second and a half; the hold also chooses the group. */
+    /** Opens a group's menu by holding its name for a second; the hold also chooses the group. */
     protected fun openGroupMenu(tab: String, probe: String) {
-        hold(tab, 1_500)
+        hold(tab, 1_200)
         if (!awaitMaybe(probe, 2_500)) {
-            fail("the menu of «$tab» did not open on a 1.5-second hold («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
+            fail("the menu of «$tab» did not open on a one-second hold («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
         }
         if (!tabIsSelected(tab)) {
             fail("«$probe» is on screen but «$tab» is not the chosen tab; on screen: ${screenTexts()}")
@@ -714,9 +714,9 @@ class GroupHoldMenuTest : AppTest() {
         if (shown("رنگ نوار")) {
             fail("a tap on the chosen group opened its menu; on screen: ${screenTexts()}")
         }
-        hold("یک", 1_000)
+        hold("یک", 600)
         if (shown("رنگ نوار")) {
-            fail("a one-second hold opened the group's menu; on screen: ${screenTexts()}")
+            fail("a hold shorter than a second opened the group's menu; on screen: ${screenTexts()}")
         }
     }
 
@@ -726,7 +726,7 @@ class GroupHoldMenuTest : AppTest() {
         createGroup("یک")
         clickTab("همه")
         if (tabIsSelected("یک")) fail("the group is chosen after all; on screen: ${screenTexts()}")
-        hold("یک", 1_500)
+        hold("یک", 1_200)
         awaitShown("رنگ نوار")
         if (!tabIsSelected("یک")) fail("the group's menu is open but the group is not chosen; on screen: ${screenTexts()}")
         closeMenu("پیامک", "رنگ نوار")

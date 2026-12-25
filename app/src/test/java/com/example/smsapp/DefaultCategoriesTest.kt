@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The default categories stand in the bar as pictures only, left to right after the main tab:
+ * The default categories stand in the bar as pictures only, right to left after the main tab:
  * chat, bank, systems, one's own groups, then the archive. Their names live in the settings,
  * where each can be switched off.
  */
@@ -49,7 +49,7 @@ class DefaultCategoriesTest : AppTest() {
             }
         }
         val positions = listOf("همه", "چت", "بانک", "سامانه‌ها", "بایگانی").map { centreXOf(it) }
-        assertEquals(positions.sorted(), positions)
+        assertEquals(positions.sortedDescending(), positions)
     }
 
     @Test
