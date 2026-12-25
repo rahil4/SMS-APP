@@ -719,7 +719,8 @@ class GroupHoldMenuTest : AppTest() {
     fun holdingTheGroupNameOpensItsMenuAndChoosesTheGroup() {
         settleLong()
         createGroup("یک")
-        if (tabIsSelected("یک")) fail("the new group is already chosen; on screen: ${screenTexts()}")
+        clickTab("همه")
+        if (tabIsSelected("یک")) fail("the group is chosen after all; on screen: ${screenTexts()}")
         hold("یک", 1_500)
         awaitShown("رنگ نوار")
         if (!tabIsSelected("یک")) fail("the group's menu is open but the group is not chosen; on screen: ${screenTexts()}")
