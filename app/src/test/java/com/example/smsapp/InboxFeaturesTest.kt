@@ -204,7 +204,7 @@ abstract class AppTest {
      * Closes an open menu: first a tap on the title, which is outside the menu, then the back key. A menu that stays open would
      * hand its items to the next step, so this fails instead of walking away from it.
      */
-    protected fun closeMenu(title: String = "پیام‌ها", probe: String? = null) {
+    protected fun closeMenu(title: String = "پیامک", probe: String? = null) {
         if (probe == null || !shown(probe)) return
         rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
         settle()
@@ -551,7 +551,7 @@ class UnreadFilterTest : AppTest() {
         clickMenuItem("فقط خوانده‌نشده‌ها")
         awaitShown(unread)
         assertGone(read)
-        closeMenu("پیام‌ها", "فقط خوانده‌نشده‌ها")
+        closeMenu("پیامک", "فقط خوانده‌نشده‌ها")
         // Another tab and back: the switch kept its place.
         openArchiveMenu("فقط خوانده‌نشده‌ها")
         closeMenu("بایگانی", "فقط خوانده‌نشده‌ها")
@@ -629,11 +629,11 @@ class GroupBarColourTest : AppTest() {
         settleLong()
         awaitGroupColor("یک")
         awaitStatusIcons(false)
-        closeMenu("پیام‌ها", "رنگ نوار")
+        closeMenu("پیامک", "رنگ نوار")
         recreate()
         settleLong()
         openTabMenu("یک", "رنگ نوار")
-        closeMenu("پیام‌ها", "رنگ نوار")
+        closeMenu("پیامک", "رنگ نوار")
         awaitStatusIcons(false)
         createGroup("دو")
         openTabMenu("یک", "تغییر نام")
@@ -646,7 +646,7 @@ class GroupBarColourTest : AppTest() {
         clickOn("ذخیره")
         settleLong()
         openTabMenu("سه", "رنگ نوار")
-        closeMenu("پیام‌ها", "رنگ نوار")
+        closeMenu("پیامک", "رنگ نوار")
         awaitStatusIcons(false)
         openTabMenu("دو", "رنگ نوار")
         clickMenuItem("رنگ نوار")
@@ -655,7 +655,7 @@ class GroupBarColourTest : AppTest() {
         settleLong()
         awaitGroupColor("دو")
         awaitStatusIcons(true)
-        closeMenu("پیام‌ها", "رنگ نوار")
+        closeMenu("پیامک", "رنگ نوار")
         openTabMenu("دو", "حذف گروه")
         clickMenuItem("حذف گروه")
         settle()
