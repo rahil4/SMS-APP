@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -610,17 +612,28 @@ internal fun AssignGroupDialog(
         title = { Text(if (addresses.size == 1) "گروه گفتگو" else "گروه ${addresses.size} گفتگو") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                (listOf(null) + groups.names).forEach { name ->
-                    val isPresent = presentGroups == listOf(name)
+                // Automatic follows the messages; «بدون گروه» is the user's word that it belongs nowhere.
+                val choices: List<Pair<String?, String>> = listOf(null to "خودکار", InboxTab.NONE_ID to "بدون گروه") +
+                    InboxTab.defaultCategories.map { InboxTab.id(it) to InboxTab.label(it) } +
+                    groups.names.map { it to it }
+                choices.forEach { (value, label) ->
+                    val isPresent = presentGroups == listOf(value)
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .selectable(selected = isPresent, role = Role.RadioButton) { onAssign(name) },
+                            .selectable(selected = isPresent, role = Role.RadioButton) { onAssign(value) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = isPresent, onClick = null)
-                        Text(name ?: "بدون گروه", Modifier.padding(start = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                        val tab = value?.let { InboxTab.fromId(it) } ?: value?.let { InboxTab.Group(it) }
+                        if (tab != null) {
+                            tabGlyph(tab, groups, MaterialTheme.colorScheme.onSurface, Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        } else {
+                            Text(label, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
                 Row(

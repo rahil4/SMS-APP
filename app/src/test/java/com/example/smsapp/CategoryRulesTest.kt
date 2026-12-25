@@ -117,4 +117,17 @@ class CategoryRulesTest {
         assertTrue(setOf(InboxTab.Main) == groups.tabsOf(conversation()))
         assertTrue(InboxTab.Main !in groups.tabsOf(conversation(hasBankText = true)))
     }
+
+    @Test
+    fun anAssignedDefaultWinsOverTheSuggestedOne() {
+        val bankThread = conversation(address = "1000456", hasBankText = true)
+        val key = conversationKey(bankThread.address)
+        val asChat = groups(groupOf = mapOf(key to InboxTab.id(InboxTab.Chat)))
+        assertEquals(setOf(InboxTab.Main, InboxTab.Chat), asChat.tabsOf(bankThread))
+        assertEquals("چت", asChat.placeOf(bankThread))
+        // And the user's word can keep it out of every category, whatever its messages suggest.
+        val nowhere = groups(groupOf = mapOf(key to InboxTab.NONE_ID))
+        assertEquals(setOf(InboxTab.Main), nowhere.tabsOf(bankThread))
+        assertNull(nowhere.placeOf(bankThread))
+    }
 }

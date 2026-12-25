@@ -1,11 +1,13 @@
 package com.example.smsapp
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -91,6 +93,54 @@ class DefaultCategoriesTest : AppTest() {
             fail("the main tab vanished with the bank's; on screen: ${screenTexts()}")
         }
         assertTrue(InboxTab.id(InboxTab.Bank) in ConversationGroupsRepository.load(rule.activity).hiddenTabs)
+    }
+
+    @Test
+    fun assigningByHandPutsAConversationInTheChosenDefaultCategory() {
+        settleLong()
+        // The shop's notices suggest the systems; the user says otherwise.
+        longPress("ShopInfo")
+        clickMenuItem("گروه گفتگو")
+        chooseGroupInDialog("بانک")
+        settleLong()
+        clickTab("بانک")
+        assertShown("ShopInfo")
+        clickTab("سامانه‌ها")
+        assertGone("ShopInfo")
+    }
+
+    @Test
+    fun handingItBackToAutomaticReturnsItToItsSuggestedCategory() {
+        settleLong()
+        longPress("ShopInfo")
+        clickMenuItem("گروه گفتگو")
+        chooseGroupInDialog("بانک")
+        settleLong()
+        longPress("ShopInfo")
+        clickMenuItem("گروه گفتگو")
+        chooseGroupInDialog("خودکار")
+        settleLong()
+        clickTab("سامانه‌ها")
+        assertShown("ShopInfo")
+        clickTab("بانک")
+        assertGone("ShopInfo")
+    }
+
+    @Test
+    fun colouringChosenConversationsRepaintsTheirCategories() {
+        settleLong()
+        longPress("1000456")
+        clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
+        rule.onNodeWithText("09120002222").performClick()
+        settle()
+        clickOn("رنگ نوار")
+        awaitShown("رنگ نوار گروه")
+        chooseSwatch("زرشکی")
+        settleLong()
+        val expected = GroupBarPalette.first { it.name == "زرشکی" }.color.toArgb()
+        val colors = ConversationGroupsRepository.load(rule.activity).colors
+        assertEquals(expected, colors[InboxTab.id(InboxTab.Bank)])
+        assertEquals(expected, colors[InboxTab.id(InboxTab.Chat)])
     }
 
     @Test
