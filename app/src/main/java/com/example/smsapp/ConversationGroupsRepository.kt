@@ -11,8 +11,17 @@ import org.json.JSONObject
 
 /** The tabs above the list. */
 internal sealed interface InboxTab {
-    /** The first one, with everything that is not archived, or only with what is in no group. */
+    /** The first one, with everything that is not archived, or only with what is in no category. */
     data object Main : InboxTab
+
+    /** The people one writes back and forth with. Found by the messages themselves, see [autoTabOf]. */
+    data object Chat : InboxTab
+
+    /** The banks: their notices, transactions and one-time codes. */
+    data object Bank : InboxTab
+
+    /** The systems and announcements that only speak: services, sites, operators. */
+    data object Systems : InboxTab
 
     data class Group(val name: String) : InboxTab
 
@@ -21,13 +30,34 @@ internal sealed interface InboxTab {
     companion object {
         // No group can have these names, because spaces around a name are cut off.
         private const val MAIN_ID = " main"
+        private const val CHAT_ID = " chat"
+        private const val BANK_ID = " bank"
+        private const val SYSTEMS_ID = " systems"
         private const val ARCHIVE_ID = " archive"
+
+        /** The categories that are there without being made, between the main tab and one's own groups. */
+        val defaultCategories = listOf(Chat, Bank, Systems)
+
+        val defaultIds = setOf(CHAT_ID, BANK_ID, SYSTEMS_ID)
 
         /** What a tab is stored as. */
         fun id(tab: InboxTab): String = when (tab) {
             Main -> MAIN_ID
+            Chat -> CHAT_ID
+            Bank -> BANK_ID
+            Systems -> SYSTEMS_ID
             is Group -> tab.name
             Archive -> ARCHIVE_ID
+        }
+
+        /** The tab's name. The bar wears only icons for the default categories, so their names live in the settings. */
+        fun label(tab: InboxTab): String = when (tab) {
+            Main -> "همه"
+            Chat -> "چت"
+            Bank -> "بانک"
+            Systems -> "سامانه‌ها"
+            is Group -> tab.name
+            Archive -> "بایگانی"
         }
 
         val Saver: Saver<InboxTab, String> = Saver(
@@ -35,6 +65,9 @@ internal sealed interface InboxTab {
             restore = { id ->
                 when (id) {
                     MAIN_ID -> Main
+                    CHAT_ID -> Chat
+                    BANK_ID -> Bank
+                    SYSTEMS_ID -> Systems
                     ARCHIVE_ID -> Archive
                     else -> Group(id)
                 }
@@ -57,18 +90,92 @@ internal data class ConversationGroups(
     val colors: Map<String, Int>,
     /** The tabs that show only conversations with unread messages, by [InboxTab.id]. */
     val unreadOnlyTabs: Set<String>,
+    /** The picture each group of one's own wears, by the group's name. */
+    val icons: Map<String, String> = emptyMap(),
+    /** The tabs switched off in the settings. Their conversations are still in the main tab. */
+    val hiddenTabs: Set<String> = emptySet(),
 ) {
     fun isUnreadOnly(tab: InboxTab) = InboxTab.id(tab) in unreadOnlyTabs
 
-    /** The tabs that show a conversation. An archived one is only in the archive, and from there it returns to its group. */
+    fun isVisible(tab: InboxTab) = InboxTab.id(tab) !in hiddenTabs
+
+    fun isMuted(tab: InboxTab) = InboxTab.id(tab) in mutedNames
+
+    /**
+     * The tabs that show a conversation. An archived one is only in the archive, and from there it returns to its category.
+     * A group of one's own wins over the category the messages themselves suggest.
+     */
     fun tabsOf(conversation: Conversation): Set<InboxTab> {
         if (conversation.isArchived) return setOf(InboxTab.Archive)
-        val group = InboxTab.Group(groupOf[conversation.key] ?: return setOf(InboxTab.Main))
-        return if (isMainWithoutGroups) setOf(group) else setOf(InboxTab.Main, group)
+        val own = groupOf[conversation.key]?.let { InboxTab.Group(it) } ?: autoTabOf(conversation)
+            ?: return setOf(InboxTab.Main)
+        return if (isMainWithoutGroups) setOf(own) else setOf(InboxTab.Main, own)
     }
 
     /** Tells in a list of all conversations where one of them is, if it is not just in the first tab. */
-    fun placeOf(conversation: Conversation): String? = if (conversation.isArchived) "بایگانی" else groupOf[conversation.key]
+    fun placeOf(conversation: Conversation): String? = when {
+        conversation.isArchived -> "بایگانی"
+        else -> groupOf[conversation.key] ?: autoTabOf(conversation)?.let { InboxTab.label(it) }
+    }
+}
+
+/** The words that mark a bank's message: its transactions and its one-time codes. */
+private val bankWords = listOf(
+    "بانک", "تراکنش", "موجودی", "مانده", "رمز پویا", "یکبار مصرف", "یکبارمصرف",
+    "حواله", "واریز", "برداشت", "پایا", "ساتنا", "کارت به کارت",
+)
+
+/** The words that mark a system or announcement: codes for other services, offers and notices. */
+private val systemWords = listOf(
+    "کد تأیید", "کد تایید", "کد فعال", "فعال‌سازی", "فعال سازی", "اطلاع‌رسانی", "اطلاع رسانی",
+    "تبلیغ", "عضویت", "سامانه", "ثبت‌نام", "ثبت نام", "اشتراک", "تخفیف", "حراج",
+)
+
+/** The sender names of the banks, as they arrive: latin, or the bank's own name in Persian. */
+private val bankSenderWords = listOf(
+    "bank", "melli", "mellat", "saderat", "tejarat", "sepah", "pasargad", "saman", "parsian",
+    "maskan", "keshavarzi", "refah", "karafarin", "tourism", "sina",
+    "بانک", "ملی", "ملت", "صادرات", "تجارت", "سپه", "پاسارگاد", "سامان", "پارسیان", "مسکن",
+    "کشاورزی", "رفاه", "کارآفرین", "گردشگری", "سینا", "مهر",
+)
+
+internal fun containsBankWords(text: String): Boolean = bankWords.any { it in text }
+
+internal fun containsSystemWords(text: String): Boolean = systemWords.any { it in text }
+
+/**
+ * The default category a conversation belongs to by what it is, with no group of one's own over it:
+ * a bank by its sender or its words, a system by a sender that is no person, a chat when the two sides
+ * have both sent. What fits none of these is in no category.
+ */
+internal fun autoTabOf(conversation: Conversation): InboxTab? {
+    val address = conversation.address.trim()
+    if (conversation.hasBankText || containsBankWords(conversation.lastMessage) ||
+        bankSenderWords.any { it in address.lowercase() }
+    ) {
+        return InboxTab.Bank
+    }
+    if (isServiceAddress(address)) return InboxTab.Systems
+    if (conversation.hasOutgoing && (conversation.hasIncoming || conversation.displayName != null)) return InboxTab.Chat
+    if (conversation.hasSystemText || containsSystemWords(conversation.lastMessage)) return InboxTab.Systems
+    return null
+}
+
+/** Whether an address is a service's, not a person's: a named sender, a service number, a landline. */
+private fun isServiceAddress(address: String): Boolean {
+    if (address.any { it.isLetter() }) return true
+    val raw = address.trim()
+    if (raw.startsWith("+")) return false
+    val digits = raw.filter { it.isDigit() }
+    if (digits.isEmpty()) return false
+    val national = when {
+        digits.startsWith("0098") -> digits.removePrefix("0098")
+        digits.startsWith("98") && digits.length == 12 -> digits.removePrefix("98")
+        else -> digits
+    }
+    if (national.startsWith("09") && national.length == 11) return false
+    val servicePrefixes = listOf("1000", "2000", "3000", "5000", "7000", "9000", "999")
+    return national.startsWith("0") || servicePrefixes.any { national.startsWith(it) }
 }
 
 /** The groups, stored on this device only. */
@@ -80,9 +187,11 @@ internal object ConversationGroupsRepository {
     private const val MAIN_WITHOUT_GROUPS_KEY = "main_tab_without_groups"
     private const val GROUP_COLORS_KEY = "conversation_group_colors"
     private const val UNREAD_ONLY_TABS_KEY = "unread_only_tabs"
+    private const val GROUP_ICONS_KEY = "conversation_group_icons"
+    private const val HIDDEN_TABS_KEY = "hidden_tabs"
 
     /** The names of the other tabs. */
-    private val reservedNames = setOf("همه", "اصلی", "بایگانی")
+    private val reservedNames = setOf("همه", "اصلی", "بایگانی", "چت", "بانک", "سامانه‌ها")
 
     /** Compose does not notice that a preference has changed. A screen that shows the groups reads them again when this has. */
     var changes by mutableIntStateOf(0)
@@ -104,11 +213,18 @@ internal object ConversationGroupsRepository {
                 .let { stored ->
                     stored.keys().asSequence()
                         .associateWith { key -> stored.optInt(key) }
-                        .filterKeys { it in names }
+                        .filterKeys { it in names || it in InboxTab.defaultIds }
                         .filterValues { it != 0 }
                 },
             unreadOnlyTabs = preferences.getStringSet(UNREAD_ONLY_TABS_KEY, null).orEmpty()
-                .filter { it == InboxTab.id(InboxTab.Main) || it == InboxTab.id(InboxTab.Archive) || it in names }
+                .filter { it == InboxTab.id(InboxTab.Main) || it == InboxTab.id(InboxTab.Archive) || it in names || it in InboxTab.defaultIds }
+                .toSet(),
+            icons = runCatching { JSONObject(preferences.getString(GROUP_ICONS_KEY, null) ?: "{}") }.getOrDefault(JSONObject())
+                .let { stored ->
+                    stored.keys().asSequence().associateWith { key -> stored.optString(key) }.filterKeys { it in names }
+                },
+            hiddenTabs = preferences.getStringSet(HIDDEN_TABS_KEY, null).orEmpty()
+                .filter { it in names || it in InboxTab.defaultIds }
                 .toSet(),
         )
     }
@@ -120,15 +236,28 @@ internal object ConversationGroupsRepository {
 
     fun isMuted(context: Context, address: String): Boolean {
         val groups = load(context)
-        return groups.groupOf[conversationKey(address)] in groups.mutedNames
+        if (groups.groupOf[conversationKey(address)] in groups.mutedNames) return true
+        val auto = SmsRepository.autoTabForAddress(context, address) ?: return false
+        return InboxTab.id(auto) in groups.mutedNames
+    }
+
+    /** Whether a tab is switched on in the settings. */
+    fun setTabVisible(context: Context, tab: InboxTab, visible: Boolean) {
+        val hidden = load(context).hiddenTabs
+        val id = InboxTab.id(tab)
+        change(context) { putStringSet(HIDDEN_TABS_KEY, if (visible) hidden - id else hidden + id) }
     }
 
     /** Fails if the name is empty or belongs to another tab. */
-    fun createGroup(context: Context, rawName: String): Boolean {
+    fun createGroup(context: Context, rawName: String, iconId: String = DEFAULT_CATEGORY_ICON_ID): Boolean {
         val name = rawName.trim()
         val names = names(context)
         if (!isFree(name, names)) return false
-        change(context) { putNames(names + name) }
+        val icons = load(context).icons
+        change(context) {
+            putNames(names + name)
+            putString(GROUP_ICONS_KEY, JSONObject(icons + (name to iconId)).toString())
+        }
         return true
     }
 
@@ -140,7 +269,7 @@ internal object ConversationGroupsRepository {
     }
 
     /** The group keeps its conversations, its place and its settings. Fails if the name is empty or belongs to another tab. */
-    fun renameGroup(context: Context, oldName: String, rawNewName: String): Boolean {
+    fun renameGroup(context: Context, oldName: String, rawNewName: String, iconId: String? = null): Boolean {
         val newName = rawNewName.trim()
         val groups = load(context)
         if (!isFree(newName, groups.names - oldName)) return false
@@ -151,6 +280,10 @@ internal object ConversationGroupsRepository {
             putStringSet(MUTED_GROUPS_KEY, groups.mutedNames.mapTo(mutableSetOf(), ::renamed))
             putString(GROUP_COLORS_KEY, JSONObject(groups.colors.mapKeys { (name, _) -> renamed(name) }).toString())
             putStringSet(UNREAD_ONLY_TABS_KEY, groups.unreadOnlyTabs.mapTo(mutableSetOf()) { if (it == oldName) newName else it })
+            putStringSet(HIDDEN_TABS_KEY, groups.hiddenTabs.mapTo(mutableSetOf(), ::renamed))
+            val icons = groups.icons.mapKeys { (name, _) -> renamed(name) }.toMutableMap()
+            if (iconId != null) icons[newName] = iconId
+            putString(GROUP_ICONS_KEY, JSONObject(icons).toString())
         }
         return true
     }
@@ -164,6 +297,8 @@ internal object ConversationGroupsRepository {
             putStringSet(MUTED_GROUPS_KEY, groups.mutedNames - name)
             putString(GROUP_COLORS_KEY, JSONObject(groups.colors - name).toString())
             putStringSet(UNREAD_ONLY_TABS_KEY, groups.unreadOnlyTabs - name)
+            putString(GROUP_ICONS_KEY, JSONObject(groups.icons - name).toString())
+            putStringSet(HIDDEN_TABS_KEY, groups.hiddenTabs - name)
         }
     }
 

@@ -1,0 +1,380 @@
+package com.example.smsapp
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * The faces of the tabs: one set of thin outline glyphs, all drawn the same way (Textra's way) and
+ * sized the same, so a tab never shouts over its neighbours. The default categories wear these;
+ * a category of one's own picks one of the generic ones.
+ */
+
+/** One person: the chat tab, for the people one writes back and forth with. */
+@Composable
+internal fun ChatGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawCircle(tint, radius = w * 0.15f, center = Offset(w * 0.5f, h * 0.37f), style = Stroke(stroke))
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.24f, h * 0.84f)
+                quadraticBezierTo(w * 0.5f, h * 0.60f, w * 0.76f, h * 0.84f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/** Two people, one behind the other: the generic «people» a category of one's own can wear. */
+@Composable
+internal fun PeopleGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.69f, h * 0.36f), style = Stroke(stroke))
+        drawCircle(tint, radius = w * 0.14f, center = Offset(w * 0.40f, h * 0.40f), style = Stroke(stroke))
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.56f, h * 0.82f)
+                quadraticBezierTo(w * 0.69f, h * 0.64f, w * 0.86f, h * 0.82f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.15f, h * 0.84f)
+                quadraticBezierTo(w * 0.40f, h * 0.62f, w * 0.64f, h * 0.84f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/** A bank: pediment, columns and steps. */
+@Composable
+internal fun BankGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(tint, Offset(w * x1, h * y1), Offset(w * x2, h * y2), stroke, StrokeCap.Round)
+        // The pediment and the beam under it.
+        line(0.14f, 0.36f, 0.50f, 0.18f)
+        line(0.50f, 0.18f, 0.86f, 0.36f)
+        line(0.12f, 0.43f, 0.88f, 0.43f)
+        // The columns.
+        for (x in listOf(0.24f, 0.41f, 0.59f, 0.76f)) line(x, 0.52f, x, 0.68f)
+        // The base and the step.
+        line(0.12f, 0.76f, 0.88f, 0.76f)
+        line(0.22f, 0.86f, 0.78f, 0.86f)
+        drawCircle(tint, radius = w * 0.035f, center = Offset(w * 0.5f, h * 0.31f))
+    }
+}
+
+/** A megaphone: the systems and announcements that only speak, never listen. */
+@Composable
+internal fun SystemsGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.16f, h * 0.40f)
+                lineTo(w * 0.30f, h * 0.40f)
+                lineTo(w * 0.80f, h * 0.22f)
+                lineTo(w * 0.80f, h * 0.74f)
+                lineTo(w * 0.30f, h * 0.60f)
+                lineTo(w * 0.16f, h * 0.60f)
+                close()
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        // The handle.
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.36f, h * 0.62f)
+                lineTo(w * 0.44f, h * 0.85f)
+                lineTo(w * 0.60f, h * 0.85f)
+                lineTo(w * 0.54f, h * 0.66f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        // The voice going out.
+        drawArc(
+            color = tint,
+            startAngle = -55f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(w * 0.72f, h * 0.28f),
+            size = Size(w * 0.24f, h * 0.44f),
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+    }
+}
+
+@Composable
+internal fun StarGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val center = Offset(size.width * 0.5f, size.height * 0.52f)
+        val outer = size.minDimension * 0.38f
+        val inner = size.minDimension * 0.17f
+        drawPath(
+            Path().apply {
+                for (i in 0 until 10) {
+                    val angle = -PI / 2 + i * PI / 5
+                    val radius = if (i % 2 == 0) outer else inner
+                    val point = Offset(
+                        center.x + (radius * cos(angle)).toFloat(),
+                        center.y + (radius * sin(angle)).toFloat(),
+                    )
+                    if (i == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
+                }
+                close()
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+internal fun HeartGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.50f, h * 0.86f)
+                cubicTo(w * 0.18f, h * 0.66f, w * 0.12f, h * 0.50f, w * 0.12f, h * 0.35f)
+                cubicTo(w * 0.12f, h * 0.18f, w * 0.24f, h * 0.12f, w * 0.36f, h * 0.12f)
+                cubicTo(w * 0.44f, h * 0.12f, w * 0.50f, h * 0.18f, w * 0.50f, h * 0.26f)
+                cubicTo(w * 0.50f, h * 0.18f, w * 0.56f, h * 0.12f, w * 0.64f, h * 0.12f)
+                cubicTo(w * 0.76f, h * 0.12f, w * 0.88f, h * 0.18f, w * 0.88f, h * 0.35f)
+                cubicTo(w * 0.88f, h * 0.50f, w * 0.82f, h * 0.66f, w * 0.50f, h * 0.86f)
+                close()
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+internal fun HomeGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.16f, h * 0.46f)
+                lineTo(w * 0.50f, h * 0.18f)
+                lineTo(w * 0.84f, h * 0.46f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.29f, h * 0.38f)
+                lineTo(w * 0.29f, h * 0.84f)
+                lineTo(w * 0.71f, h * 0.84f)
+                lineTo(w * 0.71f, h * 0.38f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(
+            tint,
+            Offset(w * 0.44f, h * 0.84f),
+            Offset(w * 0.44f, h * 0.64f),
+            stroke,
+            StrokeCap.Round,
+        )
+        drawLine(
+            tint,
+            Offset(w * 0.56f, h * 0.84f),
+            Offset(w * 0.56f, h * 0.64f),
+            stroke,
+            StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+internal fun BriefcaseGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.36f),
+            size = Size(w * 0.70f, h * 0.46f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f, w * 0.08f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.38f, h * 0.36f)
+                lineTo(w * 0.38f, h * 0.24f)
+                lineTo(w * 0.62f, h * 0.24f)
+                lineTo(w * 0.62f, h * 0.36f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(
+            tint,
+            Offset(w * 0.15f, h * 0.56f),
+            Offset(w * 0.44f, h * 0.56f),
+            stroke,
+            StrokeCap.Round,
+        )
+        drawLine(
+            tint,
+            Offset(w * 0.56f, h * 0.56f),
+            Offset(w * 0.85f, h * 0.56f),
+            stroke,
+            StrokeCap.Round,
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.44f, h * 0.50f),
+            size = Size(w * 0.12f, h * 0.12f),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+internal fun TagGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.18f, h * 0.18f)
+                lineTo(w * 0.54f, h * 0.18f)
+                lineTo(w * 0.86f, h * 0.50f)
+                lineTo(w * 0.50f, h * 0.86f)
+                lineTo(w * 0.18f, h * 0.54f)
+                close()
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawCircle(tint, radius = w * 0.045f, center = Offset(w * 0.33f, h * 0.33f), style = Stroke(stroke))
+    }
+}
+
+@Composable
+internal fun FolderGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.15f, h * 0.27f)
+                lineTo(w * 0.40f, h * 0.27f)
+                lineTo(w * 0.48f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.80f)
+                lineTo(w * 0.15f, h * 0.80f)
+                close()
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+internal fun BagGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.28f, h * 0.38f)
+                lineTo(w * 0.23f, h * 0.85f)
+                lineTo(w * 0.77f, h * 0.85f)
+                lineTo(w * 0.72f, h * 0.38f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.37f, h * 0.38f)
+                cubicTo(w * 0.37f, h * 0.20f, w * 0.63f, h * 0.20f, w * 0.63f, h * 0.38f)
+            },
+            tint,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/** One of the pictures a category of one's own can wear. */
+internal data class CategoryIconOption(
+    val id: String,
+    val label: String,
+    val glyph: @Composable (Color, Modifier) -> Unit,
+)
+
+/** The category a group starts with, and the fallback for groups made before icons existed. */
+internal const val DEFAULT_CATEGORY_ICON_ID = "folder"
+
+internal val GenericCategoryIcons = listOf(
+    CategoryIconOption("star", "ستاره") { tint, modifier -> StarGlyph(tint, modifier) },
+    CategoryIconOption("heart", "قلب") { tint, modifier -> HeartGlyph(tint, modifier) },
+    CategoryIconOption("home", "خانه") { tint, modifier -> HomeGlyph(tint, modifier) },
+    CategoryIconOption("briefcase", "کیف") { tint, modifier -> BriefcaseGlyph(tint, modifier) },
+    CategoryIconOption("people", "افراد") { tint, modifier -> PeopleGlyph(tint, modifier) },
+    CategoryIconOption("tag", "برچسب") { tint, modifier -> TagGlyph(tint, modifier) },
+    CategoryIconOption("folder", "پوشه") { tint, modifier -> FolderGlyph(tint, modifier) },
+    CategoryIconOption("bag", "خرید") { tint, modifier -> BagGlyph(tint, modifier) },
+)
+
+internal fun genericCategoryIcon(id: String?): CategoryIconOption =
+    GenericCategoryIcons.firstOrNull { it.id == id } ?: GenericCategoryIcons.first { it.id == DEFAULT_CATEGORY_ICON_ID }
+
+/** The glyph a tab wears: the default categories have their own, a group of one's own picked one. */
+@Composable
+internal fun tabGlyph(tab: InboxTab, groups: ConversationGroups, tint: Color, modifier: Modifier = Modifier) {
+    when (tab) {
+        InboxTab.Main -> InboxGlyph(tint, modifier)
+        InboxTab.Chat -> ChatGlyph(tint, modifier)
+        InboxTab.Bank -> BankGlyph(tint, modifier)
+        InboxTab.Systems -> SystemsGlyph(tint, modifier)
+        InboxTab.Archive -> ArchiveGlyph(tint, modifier)
+        is InboxTab.Group -> genericCategoryIcon(groups.icons[tab.name]).glyph(tint, modifier)
+    }
+}

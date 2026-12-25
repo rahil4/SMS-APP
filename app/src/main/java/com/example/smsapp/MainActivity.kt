@@ -35,6 +35,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,6 +89,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -514,6 +517,13 @@ private fun SmsApp(
             var isSelectingConversations by rememberSaveable { mutableStateOf(false) }
             var selectedConversationKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
             val groups = remember(ConversationGroupsRepository.changes) { ConversationGroupsRepository.load(context) }
+            // A tab that went away — renamed, deleted, switched off — leaves the main tab chosen.
+            LaunchedEffect(groups, selectedTab) {
+                val stale = (selectedTab as? InboxTab.Group)?.let { it.name !in groups.names } ?: false
+                if (stale || (selectedTab != InboxTab.Main && selectedTab != InboxTab.Archive && !groups.isVisible(selectedTab))) {
+                    selectedTab = InboxTab.Main
+                }
+            }
             // The conversations that are about to get another group. The new one that is being named is for them, if there are any.
             var pendingGroupAssignments by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
             var isNamingNewGroup by rememberSaveable { mutableStateOf(false) }
@@ -739,8 +749,8 @@ private fun SmsApp(
             }
 
             /** A new group is for the conversations that wait for one. Without any, the next step is to choose some. */
-            fun createGroup(rawName: String): Boolean {
-                if (!ConversationGroupsRepository.createGroup(context, rawName)) return false
+            fun createGroup(rawName: String, iconId: String): Boolean {
+                if (!ConversationGroupsRepository.createGroup(context, rawName, iconId)) return false
                 val name = rawName.trim()
                 isNamingNewGroup = false
                 if (pendingGroupAssignments.isNotEmpty()) {
@@ -957,11 +967,10 @@ private fun SmsApp(
                     }
                 }
             }
-            // The top bar of the list takes the colour of the group whose tab is chosen. The others keep the usual blue.
+            // The top bar of the list takes the colour of the tab whose category is chosen. The others keep the usual blue.
             val defaultBarColor = MaterialTheme.colorScheme.primary
             val inboxBarColor = remember(selectedTab, groups, defaultBarColor) {
-                (selectedTab as? InboxTab.Group)?.let { groups.colors[it.name] }?.let { Color(it) }
-                    ?: defaultBarColor
+                groups.colors[InboxTab.id(selectedTab)]?.let { Color(it) } ?: defaultBarColor
             }
             val inboxBarContentColor = barContentColor(inboxBarColor)
             // The icons of the status bar must be seen on the colour behind them.
@@ -1325,6 +1334,10 @@ private fun SmsApp(
                             },
                             dateCalendar = dateCalendar,
                             onDateCalendarChange = { DateCalendarStore.set(context, it) },
+                            groups = groups,
+                            onTabVisibilityChange = { tab, visible ->
+                                ConversationGroupsRepository.setTabVisible(context, tab, visible)
+                            },
                             modifier = Modifier.fillMaxSize().padding(padding),
                         )
                     }
@@ -2136,11 +2149,15 @@ private fun SettingsScreen(
     onSwipeActionChange: (right: Boolean, action: SwipeAction) -> Unit,
     dateCalendar: DateCalendar,
     onDateCalendarChange: (DateCalendar) -> Unit,
+    groups: ConversationGroups,
+    onTabVisibilityChange: (InboxTab, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     // Which side is being re-chosen: the right one, the left one, or neither while no dialog is open.
     var choosingSide by remember { mutableStateOf<Boolean?>(null) }
     var choosingCalendar by remember { mutableStateOf(false) }
+    var renamingGroup by remember { mutableStateOf<String?>(null) }
     val status = when {
         isCheckingUpdate -> "در حال بررسی نسخه‌های جدید…"
         availableUpdate != null -> "نسخهٔ ${availableUpdate.versionName} برای نصب موجود است."
@@ -2150,7 +2167,7 @@ private fun SettingsScreen(
 
     // A plain preference list: a small grey heading per subject, full-width
     // rows under it, a hairline between rows — no cards, no paragraphs.
-    Column(modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+    Column(modifier.padding(horizontal = 20.dp, vertical = 4.dp).verticalScroll(rememberScrollState())) {
         SectionHeader("کشیدن ردیف گفتگو")
         SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
         SettingDivider()
@@ -2158,6 +2175,17 @@ private fun SettingsScreen(
 
         SectionHeader("نمایش تاریخ")
         SettingRow("تقویم", dateCalendar.label) { choosingCalendar = true }
+
+        SectionHeader("دسته‌ها")
+        InboxTab.defaultCategories.forEach { tab ->
+            CategorySettingRow(tab, groups, visible = groups.isVisible(tab)) { onTabVisibilityChange(tab, it) }
+        }
+        groups.names.forEach { name ->
+            val tab = InboxTab.Group(name)
+            CategorySettingRow(tab, groups, visible = groups.isVisible(tab), onClick = { renamingGroup = name }) {
+                onTabVisibilityChange(tab, it)
+            }
+        }
 
         SectionHeader("به‌روزرسانی")
         SettingRow("نسخهٔ برنامه", currentVersion)
@@ -2258,6 +2286,52 @@ private fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { choosingCalendar = false }) { Text("لغو") }
             },
+        )
+    }
+
+    renamingGroup?.let { name ->
+        GroupNameDialog(
+            title = "تغییر نام گروه",
+            confirmLabel = "ذخیره",
+            initialName = name,
+            initialIconId = groups.icons[name] ?: DEFAULT_CATEGORY_ICON_ID,
+            onConfirm = { newName, iconId ->
+                ConversationGroupsRepository.renameGroup(context, name, newName, iconId).also { isRenamed ->
+                    if (isRenamed) renamingGroup = null
+                }
+            },
+            onDismiss = { renamingGroup = null },
+        )
+    }
+}
+
+/** One category in the settings list: its picture, its name, and whether its tab is shown. One's own groups open their naming dialog. */
+@Composable
+private fun CategorySettingRow(
+    tab: InboxTab,
+    groups: ConversationGroups,
+    visible: Boolean,
+    onClick: (() -> Unit)? = null,
+    onVisibilityChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 52.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabGlyph(tab, groups, MaterialTheme.colorScheme.onSurface, Modifier.size(22.dp))
+        Text(
+            InboxTab.label(tab),
+            Modifier.padding(start = 12.dp).weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Switch(
+            checked = visible,
+            onCheckedChange = onVisibilityChange,
+            modifier = Modifier.semantics { contentDescription = "${InboxTab.label(tab)} را نشان بده" },
         )
     }
 }

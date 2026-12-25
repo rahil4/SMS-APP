@@ -163,8 +163,13 @@ abstract class AppTest {
 
     /** Keeps a finger down on a tab's words for [holdMs] before lifting it. */
     protected fun hold(tab: String, holdMs: Long) {
-        // A swipe that goes nowhere is a finger held still for holdMs.
-        rule.onNodeWithText(tab).performTouchInput { swipe(center, center, holdMs) }
+        // A swipe that goes nowhere is a finger held still for holdMs. A tab may wear words or only a picture.
+        val node = if (rule.onAllNodesWithText(tab).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithText(tab)
+        } else {
+            rule.onNodeWithContentDescription(tab)
+        }
+        node.performTouchInput { swipe(center, center, holdMs) }
         settle()
     }
 
@@ -450,14 +455,14 @@ class ListPositionTest : AppTest() {
         settleLong()
         swipeList()
         val mainPlace = screenTexts()
-        clickOn("دو")
+        clickTab("دو")
         settleLong()
         swipeList()
         val groupPlace = screenTexts()
         clickTab("همه")
         settleLong()
         assertEquals(mainPlace, screenTexts())
-        clickOn("دو")
+        clickTab("دو")
         settleLong()
         assertEquals(groupPlace, screenTexts())
     }
@@ -492,7 +497,7 @@ class MultiMoveTest : AppTest() {
         chooseGroupInDialog("یک")
         settleLong()
         drainToasts()
-        clickOn("یک")
+        clickTab("یک")
         settleLong()
         people.forEach { address -> assertShown(address) }
         fillGroup("دو", people)
@@ -510,7 +515,7 @@ class MultiMoveTest : AppTest() {
         settleLong()
         drainToasts()
         assertGone(people[0])
-        clickOn("دو")
+        clickTab("دو")
         settleLong()
         assertShown(people[0])
         clickTab("همه")
@@ -528,7 +533,7 @@ class MultiMoveTest : AppTest() {
         settleLong()
         drainToasts()
         assertGone(people[0])
-        clickOn("یک")
+        clickTab("یک")
         settleLong()
         assertShown(people[0])
         clickIcon("بایگانی")
