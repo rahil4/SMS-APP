@@ -2168,6 +2168,14 @@ private fun SettingsScreen(
     // A plain preference list: a small grey heading per subject, full-width
     // rows under it, a hairline between rows — no cards, no paragraphs.
     Column(modifier.padding(horizontal = 20.dp, vertical = 4.dp).verticalScroll(rememberScrollState())) {
+        SectionHeader("کشیدن ردیف گفتگو")
+        SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
+        SettingDivider()
+        SettingRow("کشیدن به چپ", swipeLeftAction.label) { choosingSide = false }
+
+        SectionHeader("نمایش تاریخ")
+        SettingRow("تقویم", dateCalendar.label) { choosingCalendar = true }
+
         SectionHeader("دسته‌ها")
         InboxTab.defaultCategories.forEach { tab ->
             CategorySettingRow(tab, groups, visible = groups.isVisible(tab)) { onTabVisibilityChange(tab, it) }
@@ -2178,14 +2186,6 @@ private fun SettingsScreen(
                 onTabVisibilityChange(tab, it)
             }
         }
-
-        SectionHeader("کشیدن ردیف گفتگو")
-        SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
-        SettingDivider()
-        SettingRow("کشیدن به چپ", swipeLeftAction.label) { choosingSide = false }
-
-        SectionHeader("نمایش تاریخ")
-        SettingRow("تقویم", dateCalendar.label) { choosingCalendar = true }
 
         SectionHeader("به‌روزرسانی")
         SettingRow("نسخهٔ برنامه", currentVersion)

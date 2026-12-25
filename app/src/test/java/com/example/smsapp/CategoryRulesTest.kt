@@ -75,7 +75,7 @@ class CategoryRulesTest {
         assertEquals(InboxTab.Bank, autoTabOf(conversation(address = "BankMelli", lastMessage = "اطلاعیه")))
         assertEquals(InboxTab.Bank, autoTabOf(conversation(hasBankText = true, lastMessage = "با تشکر")))
         // A bank stays the bank even when the two sides have both written.
-        assertEquals(InboxTab.Bank, autoTabOf(conversation(address = "1000456", hasOutgoing = true)))
+        assertEquals(InboxTab.Bank, autoTabOf(conversation(address = "BankMelli", hasOutgoing = true)))
     }
 
     @Test
