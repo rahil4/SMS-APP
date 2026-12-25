@@ -28,6 +28,6 @@ class SettingsChromeTest : AppTest() {
         // The arrow goes back to the inbox, and the settings title is gone with it.
         clickIcon("بازگشت")
         rule.onNodeWithText("تنظیمات").assertDoesNotExist()
-        rule.onNodeWithText("پیام‌ها").assertExists()
+        rule.onNodeWithText("پیامک").assertExists()
     }
 }

@@ -140,6 +140,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -421,6 +423,9 @@ private val AppColors = darkColorScheme(
     onSurfaceVariant = Color(0xFF9E9E9E),
     outline = Color(0xFF2B2B2B),
 )
+
+/** The app's name on the home screen is set in Vazirmatn, the maintained successor of Vazir (SIL OFL 1.1; licence in Vazirmatn-OFL.txt at the repo root). */
+private val AppNameFont = FontFamily(Font(R.font.vazirmatn_regular, FontWeight.Normal))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1090,10 +1095,11 @@ private fun SmsApp(
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات")
                                 else -> Text(
-                                    // The archive's tab shows no name.
-                                    if (selectedTab == InboxTab.Archive) "بایگانی" else "پیام‌ها",
+                                    // The archive's tab shows no name; the inbox carries the app's own name, in Vazir.
+                                    if (selectedTab == InboxTab.Archive) "بایگانی" else "پیامک",
                                     fontSize = 28.sp,
                                     fontWeight = FontWeight.Normal,
+                                    fontFamily = if (selectedTab == InboxTab.Archive) null else AppNameFont,
                                 )
                             }
                         },
