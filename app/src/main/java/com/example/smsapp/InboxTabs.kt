@@ -44,7 +44,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
@@ -158,6 +157,7 @@ internal fun InboxTabs(
     var deletedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var coloringTab by remember { mutableStateOf<InboxTab?>(null) }
     val contentColor = barContentColor(barColor)
+    val tabIconSize = TabIconSize.dp
 
     Row(
         Modifier
@@ -175,7 +175,7 @@ internal fun InboxTabs(
                 icon = {
                     InboxGlyph(
                         tint = tabColor(selected == InboxTab.Main, contentColor),
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(tabIconSize),
                     )
                 },
                 unreadCount = unreadCounts[InboxTab.Main] ?: 0,
@@ -198,7 +198,7 @@ internal fun InboxTabs(
                 key(InboxTab.id(tab)) {
                     LabelTab(
                         label = InboxTab.label(tab),
-                        icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(26.dp)) },
+                        icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(tabIconSize)) },
                         unreadCount = unreadCounts[tab] ?: 0,
                         isMuted = groups.isMuted(tab),
                         isSelected = selected == tab,
@@ -220,7 +220,7 @@ internal fun InboxTabs(
                   if (groups.isVisible(InboxTab.Group(name))) {
                     LabelTab(
                         label = name,
-                        icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(26.dp)) },
+                        icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(tabIconSize)) },
                         unreadCount = unreadCounts[InboxTab.Group(name)] ?: 0,
                         isMuted = name in groups.mutedNames,
                         isSelected = selected == InboxTab.Group(name),
@@ -264,7 +264,7 @@ internal fun InboxTabs(
                 Box {
                     ArchiveGlyph(
                         tint = tabColor(isArchiveSelected, contentColor),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(26.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(tabIconSize)
                             .semantics { contentDescription = "بایگانی" },
                     )
                     if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
@@ -373,7 +373,7 @@ private fun LabelTab(
     onSelect: () -> Unit,
     isMuted: Boolean = false,
     position: Int = 0,
-    /** A group's tab: its menu opens on a 1-second hold on its picture instead of a tap, and it wears no arrow. */
+    /** A group's tab: its menu opens on a 1-second hold on its picture instead of a tap. No tab wears an arrow. */
     menuOnLongPress: Boolean = false,
     /** When the tab wears a picture instead of its words, the words become its name for screen readers. */
     icon: (@Composable () -> Unit)? = null,
@@ -412,7 +412,6 @@ private fun LabelTab(
                 )
             }
             if (unreadCount > 0) UnreadBadge(unreadCount, isMuted, Modifier.padding(start = 5.dp))
-            if (isSelected && !menuOnLongPress) Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp), tint = contentColor)
         }
         DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) { menu { isMenuOpen = false } }
     }
