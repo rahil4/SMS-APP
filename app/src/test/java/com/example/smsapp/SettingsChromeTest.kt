@@ -1,5 +1,6 @@
 package com.example.smsapp
 
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -42,7 +43,8 @@ class SettingsChromeTest : AppTest() {
 
         // The size row sits with the categories, showing the size the tabs wear now.
         rule.onNodeWithText("اندازهٔ آیکن‌ها").assertExists()
-        rule.onNodeWithText("متوسط").assertExists()
+        // The icon, spacing and date sizes all start at their middle step.
+        assertEquals(3, rule.onAllNodesWithText("متوسط").fetchSemanticsNodes().size)
         rule.onNodeWithText("اندازهٔ آیکن‌ها").performScrollTo().performClick()
         settle()
         clickOn("بزرگ (34)")
