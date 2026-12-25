@@ -472,7 +472,7 @@ internal fun CarGlyph(tint: Color, modifier: Modifier = Modifier) {
                 lineTo(w * 0.82f, h * 0.68f)
             },
             tint,
-            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Join),
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
         drawLine(tint, Offset(w * 0.5f, h * 0.42f), Offset(w * 0.5f, h * 0.54f), stroke, StrokeCap.Round)
         drawLine(tint, Offset(w * 0.14f, h * 0.78f), Offset(w * 0.23f, h * 0.78f), stroke, StrokeCap.Round)
