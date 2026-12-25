@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Lucide message-square-text glyph, white on the launcher's blue field.
+     The 24-unit artwork is scaled 2.5x and centred in the 108 canvas, so it stays
+     inside the adaptive icon's safe zone; the stroke scales with it (2 -> 5). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M79,66.5 a5,5 0,0,1 -5,5 H41.07 a5,5 0,0,0 -3.535,1.465 l-5.505,5.505 A1.775,1.775 0,0,1 29,77.215 V36.5 a5,5 0,0,1 5,-5 h40 a5,5 0,0,1 5,5 z M41.5,51.5 h25 M41.5,61.5 h15 M41.5,41.5 h20"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
