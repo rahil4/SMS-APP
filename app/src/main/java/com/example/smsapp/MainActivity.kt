@@ -505,6 +505,7 @@ private fun SmsApp(
             remember { DateCalendarStore.load(context) }
             remember { FontZoom.load(context) }
             remember { TabIconSize.load(context) }
+            remember { MessageListSettings.load(context) }
             val dateCalendar = DateCalendarStore.calendar.value
             var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
@@ -2189,6 +2190,8 @@ private fun SettingsScreen(
     var choosingSide by remember { mutableStateOf<Boolean?>(null) }
     var choosingCalendar by remember { mutableStateOf(false) }
     var choosingIconSize by remember { mutableStateOf(false) }
+    var choosingSpacing by remember { mutableStateOf(false) }
+    var choosingDateSize by remember { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<String?>(null) }
     val status = when {
         isCheckingUpdate -> "در حال بررسی نسخه‌های جدید…"
@@ -2218,7 +2221,29 @@ private fun SettingsScreen(
                 onTabVisibilityChange(tab, it)
             }
         }
+        if (groups.names.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "عدم نمایش پیام‌های گروه‌ها در اینباکس",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Switch(
+                    checked = groups.isMainWithoutGroups,
+                    onCheckedChange = { ConversationGroupsRepository.setMainWithoutGroups(context, it) },
+                    modifier = Modifier.semantics { contentDescription = "عدم نمایش پیام‌های گروه‌ها در اینباکس" },
+                )
+            }
+        }
         SettingRow("اندازهٔ آیکن‌ها", TabIconSize.labelOf(TabIconSize.size.value)) { choosingIconSize = true }
+
+        SectionHeader("فهرست پیام‌ها")
+        SettingRow("فاصلهٔ بین پیام‌ها", MessageListSettings.spacingLabelOf(MessageListSettings.spacing.value)) { choosingSpacing = true }
+        SettingDivider()
+        SettingRow("اندازهٔ تاریخ پیام", MessageListSettings.dateSizeLabelOf(MessageListSettings.dateSize.value)) { choosingDateSize = true }
 
         SectionHeader("به‌روزرسانی")
         SettingRow("نسخهٔ برنامه", currentVersion)
@@ -2348,6 +2373,66 @@ private fun SettingsScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { choosingIconSize = false }) { Text("لغو") }
+            },
+        )
+    }
+
+    if (choosingSpacing) {
+        AlertDialog(
+            onDismissRequest = { choosingSpacing = false },
+            title = { Text("فاصلهٔ بین پیام‌ها") },
+            text = {
+                Column {
+                    MessageListSettings.spacingOptions.forEach { (optionSpacing, optionLabel) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.RadioButton) {
+                                    MessageListSettings.saveSpacing(context, optionSpacing)
+                                    choosingSpacing = false
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = MessageListSettings.spacing.value == optionSpacing, onClick = null)
+                            Text("$optionLabel (${MessageListSettings.spacingText(optionSpacing)})", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { choosingSpacing = false }) { Text("لغو") }
+            },
+        )
+    }
+
+    if (choosingDateSize) {
+        AlertDialog(
+            onDismissRequest = { choosingDateSize = false },
+            title = { Text("اندازهٔ تاریخ پیام") },
+            text = {
+                Column {
+                    MessageListSettings.dateSizeOptions.forEach { (optionDateSize, optionLabel) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.RadioButton) {
+                                    MessageListSettings.saveDateSize(context, optionDateSize)
+                                    choosingDateSize = false
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = MessageListSettings.dateSize.value == optionDateSize, onClick = null)
+                            Text("$optionLabel ($optionDateSize)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { choosingDateSize = false }) { Text("لغو") }
             },
         )
     }
@@ -2616,8 +2701,9 @@ internal fun ConversationRow(
                 .fillMaxWidth()
                 .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
                 .then(modifier)
-                // With the divider, 94dp from one row to the next, as in Textra.
-                .padding(horizontal = 12.dp + sidePadding, vertical = 22.5.dp),
+                // The space the settings give a row; at the middle step, with the divider, 94dp
+                // from one row to the next, as in Textra.
+                .padding(horizontal = 12.dp + sidePadding, vertical = MessageListSettings.spacing.value.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -2662,24 +2748,25 @@ internal fun ConversationRow(
                         fontSize = MaterialTheme.typography.bodyLarge.fontSize * FontZoom.list.scale.value,
                         lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * FontZoom.list.scale.value,
                     )
+                    // The title always sits beside the avatar on the left, whatever script it is
+                    // written in — Persian, Latin or digits: this row runs left to right, so its
+                    // start is the left edge, and the date keeps the right one.
                     Text(
                         conversationTitle,
                         modifier = Modifier.weight(1f),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = if (conversation.displayName == null) {
-                            titleStyle.copy(textDirection = TextDirection.Ltr)
-                        } else {
-                            titleStyle
-                        },
-                        textAlign = if (isRtlText(conversationTitle)) TextAlign.End else TextAlign.Start,
+                        style = titleStyle.copy(textDirection = TextDirection.Ltr),
+                        textAlign = TextAlign.Start,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         formatConversationTime(conversation.date),
                         // A size up from the old label, without letter-spacing, which Persian script does not want.
                         style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = MessageListSettings.dateSize.value.sp,
+                            lineHeight = (MessageListSettings.dateSize.value * 4 / 3f).sp,
                             letterSpacing = 0.sp,
                             // The Jalali date reads right to left; only the Gregorian one needs the Latin direction.
                             textDirection = if (DateCalendarStore.calendar.value == DateCalendar.Jalali) {
