@@ -129,9 +129,14 @@ class SpamTest : AppTest() {
         // For good: not in the spam screen, and not in the trash either.
         assertShown("پیام اسپمی ندارید.")
         goBack()
-        settle()
-        clickIcon("گزینه‌های بیشتر")
-        clickMenuItem("سطل بازیافت")
+        settleLong()
+        retrying {
+            if (!shown("سطل بازیافت")) {
+                clickIcon("گزینه‌های بیشتر")
+                awaitMaybe("سطل بازیافت", timeoutMs = 2_500)
+            }
+            clickMenuItem("سطل بازیافت")
+        }
         settleLong()
         assertGone(spammed)
     }
