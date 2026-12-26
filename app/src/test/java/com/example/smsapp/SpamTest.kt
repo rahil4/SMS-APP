@@ -108,7 +108,7 @@ class SpamTest : AppTest() {
         clickMenuItem("حذف دائمی")
         settleLong()
         // The dialog says what is about to happen.
-        assertShown("حذف دائمی ۱ گفتگو؟")
+        assertShown("حذف دائمی 1 گفتگو؟")
         clickMenuItem("حذف دائمی")
         settleLong()
         drainToasts()
