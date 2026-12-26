@@ -130,8 +130,10 @@ class SpamTest : AppTest() {
         assertShown("پیام اسپمی ندارید.")
         goBack()
         settle()
-        clickIcon("گزینه‌های بیشتر")
-        clickMenuItem("سطل بازیافت")
+        retrying {
+            if (!shown("سطل بازیافت")) clickIcon("گزینه‌های بیشتر")
+            clickMenuItem("سطل بازیافت")
+        }
         settleLong()
         assertGone(spammed)
     }
