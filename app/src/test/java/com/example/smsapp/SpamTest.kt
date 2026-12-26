@@ -98,6 +98,19 @@ class SpamTest : AppTest() {
         assertShown(second)
     }
 
+    /** Clicks a menu or dialog item, retrying while the popup or dialog is still settling into place. */
+    private fun clickEventually(text: String) {
+        repeat(12) {
+            try {
+                clickMenuItem(text)
+                return
+            } catch (_: AssertionError) {
+                settle()
+            }
+        }
+        clickMenuItem(text)
+    }
+
     @Test
     fun aSpammedConversationCanBeDeletedForGood() {
         val spammed = people[0]
@@ -105,11 +118,11 @@ class SpamTest : AppTest() {
         markSpam(spammed)
         openSpamScreen()
         longPress(spammed)
-        clickMenuItem("حذف دائمی")
+        clickEventually("حذف دائمی")
         settleLong()
         // The dialog says what is about to happen.
         assertShown("حذف دائمی 1 گفتگو؟")
-        clickMenuItem("حذف دائمی")
+        clickEventually("حذف دائمی")
         settleLong()
         drainToasts()
         awaitGone(spammed)
