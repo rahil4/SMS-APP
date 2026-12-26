@@ -716,10 +716,13 @@ private fun SmsApp(
             fun permanentlyDeleteConversations(addresses: Set<String>) {
                 if (isOpen(addresses)) closeThread()
                 forgetDelete(addresses)
+                // From the spam screen the messages were never trashed, so all of them go — and the spam mark with them.
+                val onlyTrashed = !showSpam
+                if (showSpam) ConversationGroupsRepository.setSpam(context, addresses, spam = false)
                 scope.launch {
                     try {
                         val count = withContext(Dispatchers.IO) {
-                            addresses.sumOf { SmsRepository.deleteConversationPermanently(context, it) }
+                            addresses.sumOf { SmsRepository.deleteConversationPermanently(context, it, onlyTrashed) }
                         }
                         TrashCleanupScheduler.schedule(context)
                         Toast.makeText(
