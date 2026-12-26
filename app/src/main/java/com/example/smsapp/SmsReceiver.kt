@@ -38,7 +38,9 @@ internal class SmsReceiver : BroadcastReceiver() {
         }.onFailure {
             Toast.makeText(context, "ذخیرهٔ پیام دریافتی ناموفق بود.", Toast.LENGTH_SHORT).show()
         }
-        if (ContactPreferences.isMuted(context, address) || ConversationGroupsRepository.isMuted(context, address)) return
+        if (ContactPreferences.isMuted(context, address) || ConversationGroupsRepository.isMuted(context, address) ||
+            ConversationGroupsRepository.isSpam(context, address)
+        ) return
         val broadcast = goAsync()
         thread {
             try {

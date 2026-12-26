@@ -181,6 +181,27 @@ internal fun SystemsGlyph(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
+/** A no-entry sign: the spam face, for the senders one never wants to hear from again. */
+@Composable
+internal fun SpamGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = size.minDimension * 0.14f
+        drawCircle(
+            tint,
+            radius = size.minDimension * 0.34f,
+            center = Offset(size.width * 0.5f, size.height * 0.5f),
+            style = Stroke(stroke),
+        )
+        drawLine(
+            tint,
+            Offset(size.width * 0.30f, size.height * 0.70f),
+            Offset(size.width * 0.70f, size.height * 0.30f),
+            stroke,
+            StrokeCap.Round,
+        )
+    }
+}
+
 @Composable
 internal fun StarGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
@@ -630,6 +651,7 @@ internal fun tabGlyph(tab: InboxTab, groups: ConversationGroups, tint: Color, mo
         InboxTab.Bank -> BankGlyph(tint, modifier)
         InboxTab.Systems -> SystemsGlyph(tint, modifier)
         InboxTab.Archive -> ArchiveGlyph(tint, modifier)
+        InboxTab.Spam -> SpamGlyph(tint, modifier)
         is InboxTab.Group -> genericCategoryIcon(groups.icons[tab.name]).glyph(tint, modifier)
     }
 }

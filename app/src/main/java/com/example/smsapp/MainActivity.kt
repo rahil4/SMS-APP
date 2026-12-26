@@ -509,6 +509,7 @@ private fun SmsApp(
             val dateCalendar = DateCalendarStore.calendar.value
             var selectedTab by rememberSaveable(stateSaver = InboxTab.Saver) { mutableStateOf<InboxTab>(InboxTab.Main) }
             var showTrash by rememberSaveable { mutableStateOf(false) }
+            var showSpam by rememberSaveable { mutableStateOf(false) }
             var showConversationDeleteDialog by remember { mutableStateOf(false) }
             var showSelectionColourDialog by remember { mutableStateOf(false) }
             var showPermanentDeleteDialog by remember { mutableStateOf(false) }
@@ -676,6 +677,18 @@ private fun SmsApp(
             }
 
             fun moveConversationToTrash(address: String) = moveConversationsToTrash(setOf(address))
+
+            fun markConversationsSpam(addresses: Set<String>, spam: Boolean) {
+                ConversationGroupsRepository.setSpam(context, addresses, spam)
+                if (spam) addresses.forEach { MessageNotifications.cancel(context, it) }
+                Toast.makeText(
+                    context,
+                    if (spam) "${addresses.size} گفتگو به اسپم منتقل شد." else "${addresses.size} گفتگو از اسپم خارج شد.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+
+            fun markConversationSpam(address: String, spam: Boolean) = markConversationsSpam(setOf(address), spam)
 
             fun restoreConversationsToMain(addresses: Set<String>) {
                 addresses.forEach {
@@ -862,13 +875,17 @@ private fun SmsApp(
                         showTrash = false
                         requestRefresh()
                     }
+                    showSpam -> {
+                        showSpam = false
+                        requestRefresh()
+                    }
                     else -> selectedTab = InboxTab.Main
                 }
             }
 
             BackHandler(
                 enabled = showAddRecipientNumberDialog || showDeleteSelectionDialog || showConversationDeleteDialog || showPermanentDeleteDialog || showSelectionColourDialog ||
-                    selectedMessageIds.isNotEmpty() || isSelectingConversations || showSearch || showRecipientPicker || showSettings ||
+                    selectedMessageIds.isNotEmpty() || isSelectingConversations || showSearch || showRecipientPicker || showSettings || showSpam ||
                     showTrash || selectedAddress != null || composingNew || selectedTab != InboxTab.Main,
             ) {
                 handleAppBack()
@@ -977,7 +994,7 @@ private fun SmsApp(
             val selectionTabs = remember(conversations, groups, selectedConversationKeys) {
                 conversations.filter { it.key in selectedConversationKeys }
                     .mapNotNull { conversation ->
-                        (groups.tabsOf(conversation) - setOf(InboxTab.Main, InboxTab.Archive)).singleOrNull()
+                        (groups.tabsOf(conversation) - setOf(InboxTab.Main, InboxTab.Archive, InboxTab.Spam)).singleOrNull()
                     }
                     .distinct()
             }
@@ -1115,6 +1132,7 @@ private fun SmsApp(
                                     fontWeight = FontWeight.SemiBold,
                                     style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
+                                showSpam && selectedAddress == null -> Text("اسپم", fontWeight = FontWeight.Bold)
                                 showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
                                 showSettings -> Text("تنظیمات")
                                 else -> Text(
@@ -1137,7 +1155,7 @@ private fun SmsApp(
                                 IconButton(onClick = { selectedMessageIds = emptySet() }) {
                                     Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
                                 }
-                            } else if (showSettings || showTrash) {
+                            } else if (showSettings || showTrash || showSpam) {
                                 IconButton(onClick = ::handleAppBack) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
                                 }
@@ -1150,7 +1168,21 @@ private fun SmsApp(
                                 }
                             } else if (isSelectingConversations) {
                                 val canAct = selectedConversationKeys.isNotEmpty()
-                                if (showTrash) {
+                                if (showSpam) {
+                                    TopBarButton("خارج از اسپم", enabled = canAct) {
+                                        markConversationsSpam(selectedConversationKeys, spam = false)
+                                        clearConversationSelection()
+                                    }
+                                    IconButton(
+                                        enabled = canAct,
+                                        onClick = {
+                                            pendingConversationAddresses = selectedConversationKeys
+                                            showPermanentDeleteDialog = true
+                                        },
+                                    ) {
+                                        TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
+                                    }
+                                } else if (showTrash) {
                                     TopBarButton("بازیابی", enabled = canAct) {
                                         restoreConversationsToMain(selectedConversationKeys)
                                         clearConversationSelection()
@@ -1175,6 +1207,10 @@ private fun SmsApp(
                                     TopBarButton("انتقال به گروه", enabled = canAct) { pendingGroupAssignments = selectedConversationKeys }
                                     TopBarButton(if (areArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
                                         archiveConversations(selectedConversationKeys, archived = !areArchived)
+                                        clearConversationSelection()
+                                    }
+                                    TopBarButton("اسپم", enabled = canAct) {
+                                        markConversationsSpam(selectedConversationKeys, spam = true)
                                         clearConversationSelection()
                                     }
                                     IconButton(
@@ -1211,6 +1247,17 @@ private fun SmsApp(
                                                 showInboxMenu = false
                                                 closeSearch()
                                                 showTrash = !showTrash
+                                                if (showTrash) showSpam = false
+                                                requestRefresh()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (showSpam) "بازگشت به صندوق پیام‌ها" else "اسپم") },
+                                            onClick = {
+                                                showInboxMenu = false
+                                                closeSearch()
+                                                showSpam = !showSpam
+                                                if (showSpam) showTrash = false
                                                 requestRefresh()
                                             },
                                         )
@@ -1251,7 +1298,7 @@ private fun SmsApp(
                         ),
                         )
                         }
-                        if (!showRecipientPicker && !showSettings && !isThreadOpen && !showTrash && !showSearch) {
+                        if (!showRecipientPicker && !showSettings && !isThreadOpen && !showTrash && !showSpam && !showSearch) {
                             InboxTabs(
                                 groups = groups,
                                 selected = selectedTab,
@@ -1268,7 +1315,7 @@ private fun SmsApp(
                 },
                 floatingActionButtonPosition = FabPosition.Start,
                 floatingActionButton = {
-                    if (selectedAddress == null && !composingNew && !showRecipientPicker && !showSettings && !showSearch && selectedTab != InboxTab.Archive && !showTrash && !isSelectingConversations) {
+                    if (selectedAddress == null && !composingNew && !showRecipientPicker && !showSettings && !showSearch && selectedTab != InboxTab.Archive && !showTrash && !showSpam && !isSelectingConversations) {
                         FloatingActionButton(
                             onClick = {
                                 closeSearch()
@@ -1421,6 +1468,7 @@ private fun SmsApp(
                             groups = groups,
                             tab = selectedTab,
                             showTrash = showTrash,
+                            showSpam = showSpam,
                             showSearch = showSearch,
                             searchQuery = searchQuery,
                             searchScope = searchScope,
@@ -1444,6 +1492,7 @@ private fun SmsApp(
                             onAssignGroup = { address -> pendingGroupAssignments = setOf(address) },
                             onAddToGroup = { groupToFill = it },
                             onRestoreConversation = ::restoreConversation,
+                            onSetSpamConversation = ::markConversationSpam,
                             onRequestConversationDelete = { address ->
                                 pendingConversationAddresses = setOf(address)
                                 showConversationDeleteDialog = true
@@ -1643,7 +1692,7 @@ private fun SmsApp(
                         pendingConversationAddresses = emptySet()
                     },
                     title = { Text("حذف دائمی ${pendingConversationAddresses.size} گفتگو؟") },
-                    text = { Text("فقط پیامک‌هایی که در سطل بازیافت هستند برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند.") },
+                    text = { Text(if (showSpam) "پیامک‌های اسپم برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند." else "فقط پیامک‌هایی که در سطل بازیافت هستند برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند.") },
                     confirmButton = {
                         TextButton(onClick = {
                             showPermanentDeleteDialog = false
@@ -1788,6 +1837,7 @@ private fun InboxScreen(
     groups: ConversationGroups,
     tab: InboxTab,
     showTrash: Boolean,
+    showSpam: Boolean,
     showSearch: Boolean,
     searchQuery: String,
     searchScope: Int,
@@ -1808,6 +1858,7 @@ private fun InboxScreen(
     onAssignGroup: (String) -> Unit,
     onAddToGroup: (groupName: String) -> Unit,
     onRestoreConversation: (String) -> Unit,
+    onSetSpamConversation: (String, Boolean) -> Unit,
     onRequestConversationDelete: (String) -> Unit,
     onRequestPermanentDelete: (String) -> Unit,
     onBeginSelection: (String) -> Unit,
@@ -1822,23 +1873,24 @@ private fun InboxScreen(
     val drafts = Drafts.all(context, inTrash = showTrash)
     // There can be thousands of conversations, so they are searched only when something has changed.
     val filteredConversations = remember(
-        conversations, drafts, groups, tab, showTrash, messageSearchConversations, showSearch, searchQuery, searchScope,
+        conversations, drafts, groups, tab, showTrash, showSpam, messageSearchConversations, showSearch, searchQuery, searchScope,
     ) {
         val listedConversations = conversations.withDrafts(drafts)
         val query = normalizeSmsSearchText(searchQuery)
         // The search goes through all tabs, so the choice of a tab leaves it out.
         if (query.isEmpty()) {
-            val unreadOnly = !showTrash && groups.isUnreadOnly(tab)
+            val unreadOnly = !showTrash && !showSpam && groups.isUnreadOnly(tab)
             return@remember listedConversations.filter { conversation ->
-                showTrash || (tab in groups.tabsOf(conversation) && (!unreadOnly || conversation.unreadCount > 0))
+                showTrash || (showSpam && groups.isSpam(conversation)) ||
+                    (!showSpam && tab in groups.tabsOf(conversation) && (!unreadOnly || conversation.unreadCount > 0))
             }
         }
         val messageSearchKeys = messageSearchConversations.mapTo(mutableSetOf()) { it.key }
-        val searchCandidates = if (showSearch && searchScope != 1) {
+        val searchCandidates = (if (showSearch && searchScope != 1) {
             (listedConversations + messageSearchConversations).distinctBy { it.key }
         } else {
             listedConversations
-        }
+        }).filter { if (showSpam) groups.isSpam(it) else !groups.isSpam(it) }
         searchCandidates.filter { conversation ->
             fun matchesMessage() = conversation.key in messageSearchKeys || conversation.matchesPreview(query)
             when (searchScope) {
@@ -1851,7 +1903,7 @@ private fun InboxScreen(
     val sidePadding = if (showSearch) 14.dp else 8.dp
     // Only one row is pulled aside at a time. Pulling another one, scrolling and changing the list close it.
     var swipedKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(tab, showTrash, isSelectingConversations) { swipedKey = null }
+    LaunchedEffect(tab, showTrash, showSpam, isSelectingConversations) { swipedKey = null }
 
     Column(modifier = modifier) {
         if (showSearch && !isSelectingConversations) {
@@ -2018,6 +2070,7 @@ private fun InboxScreen(
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyMessage(
                             when {
+                                showSpam -> "پیام اسپمی ندارید."
                                 showTrash -> "سطل بازیافت خالی است."
                                 unreadOnly -> "پیام خوانده‌نشده‌ای نیست."
                                 tab == InboxTab.Archive -> "گفتگوی بایگانی‌شده‌ای ندارید."
@@ -2120,6 +2173,7 @@ private fun InboxScreen(
                                 when {
                                     // In the trash the only side that moves restores; the other is clamped away.
                                     showTrash -> onRestoreConversation(address)
+                                    showSpam -> onSetSpamConversation(address, false)
                                     pulledRight -> when (swipeRightAction) {
                                         SwipeAction.Delete -> onMoveToTrash(address)
                                         SwipeAction.Archive -> onArchiveConversation(address, !conversation.isArchived)
@@ -2136,6 +2190,7 @@ private fun InboxScreen(
                             ConversationCard(
                                 conversation = conversation,
                                 isTrash = showTrash,
+                                isSpam = showSpam,
                                 isSelected = conversation.key in selectedConversationKeys,
                                 isSelecting = isSelectingConversations,
                                 sidePadding = sidePadding,
@@ -2145,6 +2200,7 @@ private fun InboxScreen(
                                 onAssignGroup = { onAssignGroup(address) },
                                 onTogglePin = { onTogglePinConversation(address, !conversation.isPinned) },
                                 onRestore = { onRestoreConversation(address) },
+                                onSpam = { onSetSpamConversation(address, !showSpam) },
                                 onRequestDelete = { onRequestConversationDelete(address) },
                                 onRequestPermanentDelete = { onRequestPermanentDelete(address) },
                                 onClick = { if (isSwiped) swipedKey = null else onOpen(address) },
@@ -2590,6 +2646,7 @@ internal fun Conversation.matchesPreview(query: String): Boolean =
 private fun ConversationCard(
     conversation: Conversation,
     isTrash: Boolean,
+    isSpam: Boolean,
     isSelected: Boolean,
     isSelecting: Boolean,
     sidePadding: Dp,
@@ -2599,6 +2656,7 @@ private fun ConversationCard(
     onAssignGroup: () -> Unit,
     onTogglePin: () -> Unit,
     onRestore: () -> Unit,
+    onSpam: () -> Unit,
     onRequestDelete: () -> Unit,
     onRequestPermanentDelete: () -> Unit,
     onClick: () -> Unit,
@@ -2625,7 +2683,18 @@ private fun ConversationCard(
             )
         }
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-            if (isTrash) {
+            if (isSpam) {
+                DropdownMenuItem(
+                    text = { Text("خارج‌کردن از اسپم") },
+                    leadingIcon = { SpamGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onSpam() },
+                )
+                DropdownMenuItem(
+                    text = { Text("حذف دائمی", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onRequestPermanentDelete() },
+                )
+            } else if (isTrash) {
                 DropdownMenuItem(
                     text = { Text("بازیابی گفتگو") },
                     leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
@@ -2653,6 +2722,11 @@ private fun ConversationCard(
                         Icon(AppIcons.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     },
                     onClick = { menuExpanded = false; onAssignGroup() },
+                )
+                DropdownMenuItem(
+                    text = { Text("اسپم") },
+                    leadingIcon = { SpamGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuExpanded = false; onSpam() },
                 )
                 DropdownMenuItem(
                     text = { Text("انتقال به سطل بازیافت", color = MaterialTheme.colorScheme.error) },
