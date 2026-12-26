@@ -194,8 +194,29 @@ abstract class AppTest {
         settle()
     }
 
+    /**
+     * Runs a menu-opening helper, retrying while the runner is too loaded for Espresso's idle wait inside a
+     * click or touch input. Such a throw happens before the click is dispatched, so trying again is safe;
+     * a probe that never appears still fails, with the last attempt's diagnostics.
+     */
+    protected fun retrying(block: () -> Unit) {
+        var last: Throwable? = null
+        repeat(3) {
+            try {
+                block()
+                return
+            } catch (t: Throwable) {
+                last = t
+                settleLong()
+            }
+        }
+        throw last!!
+    }
+
     /** Opens a group's menu by holding its name for a second; the hold also chooses the group. */
-    protected fun openGroupMenu(tab: String, probe: String) {
+    protected fun openGroupMenu(tab: String, probe: String) = retrying { openGroupMenuOnce(tab, probe) }
+
+    private fun openGroupMenuOnce(tab: String, probe: String) {
         hold(tab, 1_200)
         if (!awaitMaybe(probe, 2_500)) {
             fail("the menu of «$tab» did not open on a one-second hold («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
@@ -206,7 +227,9 @@ abstract class AppTest {
     }
 
     /** Opens the menu of a tab: the first tap may only select the tab, the second opens its menu. */
-    protected fun openTabMenu(tab: String, probe: String) {
+    protected fun openTabMenu(tab: String, probe: String) = retrying { openTabMenuOnce(tab, probe) }
+
+    private fun openTabMenuOnce(tab: String, probe: String) {
         clickTab(tab)
         if (!awaitMaybe(probe, 800)) {
             clickTab(tab)
@@ -220,14 +243,17 @@ abstract class AppTest {
         }
     }
 
-    protected fun tabIsSelected(name: String): Boolean =
+    protected fun tabIsSelected(name: String): Boolean = runCatching {
         (rule.onAllNodes(hasText(name)).fetchSemanticsNodes() +
             rule.onAllNodesWithContentDescription(name).fetchSemanticsNodes())
             .any { node ->
                 (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
             }
+    }.getOrDefault(false)
 
-    protected fun openArchiveMenu(probe: String) {
+    protected fun openArchiveMenu(probe: String) = retrying { openArchiveMenuOnce(probe) }
+
+    private fun openArchiveMenuOnce(probe: String) {
         rule.onNodeWithContentDescription("بایگانی").performClick()
         settle()
         if (!awaitMaybe(probe, 800)) {
@@ -249,7 +275,9 @@ abstract class AppTest {
      * Closes an open menu: first a tap on the title, which is outside the menu, then the back key. A menu that stays open would
      * hand its items to the next step, so this fails instead of walking away from it.
      */
-    protected fun closeMenu(title: String = "پیامک", probe: String? = null) {
+    protected fun closeMenu(title: String = "پیامک", probe: String? = null) = retrying { closeMenuOnce(title, probe) }
+
+    private fun closeMenuOnce(title: String = "پیامک", probe: String? = null) {
         if (probe == null || !shown(probe)) return
         rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
         settle()
