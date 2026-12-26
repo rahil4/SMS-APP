@@ -14,7 +14,7 @@ internal sealed interface InboxTab {
     /** The first one, with everything that is not archived, or only with what is in no category. */
     data object Main : InboxTab
 
-    /** The people one writes back and forth with. Found by the messages themselves, see [autoTabOf]. */
+    /** The people one writes back and forth with. */
     data object Chat : InboxTab
 
     /** The banks: their notices, transactions and one-time codes. */
@@ -116,7 +116,7 @@ internal data class ConversationGroups(
 
     /**
      * The tab a conversation was put in by hand, if it was: one's own group, a default category, or
-     * deliberately none. Null when its messages suggest the category themselves.
+     * deliberately none. Null when it was never put anywhere, or sits nowhere by the user's word.
      */
     fun assignedTabOf(conversation: Conversation): InboxTab? = when (val assigned = groupOf[conversation.key]) {
         null -> null
@@ -128,13 +128,14 @@ internal data class ConversationGroups(
     fun hasAssignedTab(conversation: Conversation): Boolean = conversation.key in groupOf
 
     /**
-     * The tabs that show a conversation. An archived one is only in the archive, and from there it returns to its category.
-     * What the user assigned wins over the category the messages themselves suggest.
+     * The tabs that show a conversation. An archived one is only in the archive, and from there it returns to its place.
+     * Nothing is sorted by what a conversation looks like any more: only the user's own word puts it
+     * anywhere, and what was never put anywhere — a new message included — stays in the main tab alone.
      */
     fun tabsOf(conversation: Conversation): Set<InboxTab> {
         if (conversation.isArchived) return setOf(InboxTab.Archive)
-        val own = (if (hasAssignedTab(conversation)) assignedTabOf(conversation) else autoTabOf(conversation))
-            ?: return setOf(InboxTab.Main)
+        if (!hasAssignedTab(conversation)) return setOf(InboxTab.Main)
+        val own = assignedTabOf(conversation) ?: return setOf(InboxTab.Main)
         return if (isMainWithoutGroups) setOf(own) else setOf(InboxTab.Main, own)
     }
 
@@ -142,7 +143,7 @@ internal data class ConversationGroups(
     fun placeOf(conversation: Conversation): String? = when {
         conversation.isArchived -> "بایگانی"
         hasAssignedTab(conversation) -> assignedTabOf(conversation)?.let { InboxTab.label(it) }
-        else -> autoTabOf(conversation)?.let { InboxTab.label(it) }
+        else -> null
     }
 }
 
@@ -173,7 +174,9 @@ internal fun containsSystemWords(text: String): Boolean = systemWords.any { it i
 /**
  * The default category a conversation belongs to by what it is, with no group of one's own over it:
  * a bank by its sender or its words, a system by a sender that is no person, a chat when the two sides
- * have both sent. What fits none of these is in no category.
+ * have both sent. What fits none of these is in no category. This no longer sorts anything — a
+ * conversation goes where the user puts it, and otherwise stays in the main tab — it only still says
+ * what a sender is, so that muting a category can quiet its senders' notifications.
  */
 internal fun autoTabOf(conversation: Conversation): InboxTab? {
     val address = conversation.address.trim()

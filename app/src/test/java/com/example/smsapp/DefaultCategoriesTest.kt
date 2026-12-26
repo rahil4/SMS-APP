@@ -55,22 +55,23 @@ class DefaultCategoriesTest : AppTest() {
     }
 
     @Test
-    fun theBankTabShowsOnlyTheBank() {
+    fun nothingLandsInTheDefaultTabsByItself() {
         settleLong()
-        clickTab("بانک")
-        assertShown("1000456")
-        assertGone("09120001111")
-        assertGone("09120002222")
-        assertGone("ShopInfo")
-    }
-
-    @Test
-    fun theChatTabShowsTheTwoWayThreads() {
-        settleLong()
-        clickTab("چت")
+        // However bank-like, two-way or system-like their messages are, the seeded threads are
+        // nobody's to sort: no automatic category any more, so they all sit in the main tab
+        // until the user puts them somewhere.
+        for (tab in listOf("بانک", "چت", "سامانه‌ها")) {
+            clickTab(tab)
+            assertGone("09120001111")
+            assertGone("09120002222")
+            assertGone("1000456")
+            assertGone("ShopInfo")
+        }
+        clickTab("همه")
+        assertShown("09120001111")
         assertShown("09120002222")
-        assertGone("09120001111")
-        assertGone("1000456")
+        assertShown("1000456")
+        assertShown("ShopInfo")
     }
 
     @Test
@@ -98,7 +99,7 @@ class DefaultCategoriesTest : AppTest() {
     @Test
     fun assigningByHandPutsAConversationInTheChosenDefaultCategory() {
         settleLong()
-        // The shop's notices suggest the systems; the user says otherwise.
+        // The shop's notices belong nowhere until the user says where.
         longPress("ShopInfo")
         clickMenuItem("گروه گفتگو")
         chooseGroupInDialog("بانک")
@@ -110,7 +111,7 @@ class DefaultCategoriesTest : AppTest() {
     }
 
     @Test
-    fun handingItBackToAutomaticReturnsItToItsSuggestedCategory() {
+    fun handingItBackToNoGroupKeepsItOnlyInTheMainTab() {
         settleLong()
         longPress("ShopInfo")
         clickMenuItem("گروه گفتگو")
@@ -118,17 +119,22 @@ class DefaultCategoriesTest : AppTest() {
         settleLong()
         longPress("ShopInfo")
         clickMenuItem("گروه گفتگو")
-        chooseGroupInDialog("خودکار")
+        chooseGroupInDialog("بدون گروه")
         settleLong()
-        clickTab("سامانه‌ها")
-        assertShown("ShopInfo")
         clickTab("بانک")
         assertGone("ShopInfo")
+        clickTab("سامانه‌ها")
+        assertGone("ShopInfo")
+        clickTab("همه")
+        assertShown("ShopInfo")
     }
 
     @Test
     fun colouringChosenConversationsRepaintsTheirCategories() {
         settleLong()
+        // Colour follows where the user put them: the bank and the chat, both by hand.
+        longPressRowPickGroup("1000456", "بانک")
+        longPressRowPickGroup("09120002222", "چت")
         longPress("1000456")
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         rule.onNodeWithText("09120002222").performClick()

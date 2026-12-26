@@ -7,8 +7,9 @@ import org.junit.Test
 
 /**
  * Which default category a conversation belongs to by what it is: the bank by its words and its sender,
- * the systems by a sender that is no person, a chat when the two sides have both sent — and one's own
- * group over all of it.
+ * the systems by a sender that is no person, a chat when the two sides have both sent. That still says
+ * what a sender is, but it no longer sorts anything: only the user's own word — a group of one's own,
+ * a default category by hand, or nowhere — puts a conversation anywhere, and the rest stay in the main tab.
  */
 class CategoryRulesTest {
 
@@ -54,12 +55,22 @@ class CategoryRulesTest {
     }
 
     @Test
-    fun aThreadBothSidesWroteInIsAChat() {
+    fun aThreadBothSidesWroteInIsAChatByWhatItIsButLandsOnlyInTheMainTab() {
         val chat = conversation(hasOutgoing = true)
+        // By what it is, it is still a chat...
         assertEquals(InboxTab.Chat, autoTabOf(chat))
-        assertEquals(setOf(InboxTab.Main, InboxTab.Chat), groups().tabsOf(chat))
-        // With nothing but the uncategorised left in the main tab, the chat leaves it.
-        assertEquals(setOf(InboxTab.Chat), groups(isMainWithoutGroups = true).tabsOf(chat))
+        // ...but nothing is sorted by that any more: unplaced, it sits in the main tab alone,
+        // and the main tab without groups does not push it out either.
+        assertEquals(setOf(InboxTab.Main), groups().tabsOf(chat))
+        assertEquals(setOf(InboxTab.Main), groups(isMainWithoutGroups = true).tabsOf(chat))
+        assertNull(groups().placeOf(chat))
+    }
+
+    @Test
+    fun nothingIsSortedBySuggestionAnymore() {
+        assertEquals(setOf(InboxTab.Main), groups().tabsOf(conversation(hasBankText = true)))
+        assertEquals(setOf(InboxTab.Main), groups().tabsOf(conversation(address = "ShopInfo")))
+        assertNull(groups().placeOf(conversation(hasBankText = true)))
     }
 
     @Test
@@ -112,10 +123,11 @@ class CategoryRulesTest {
     }
 
     @Test
-    fun theMainTabWithoutCategoriesKeepsOnlyTheUncategorised() {
+    fun theMainTabWithoutGroupsKeepsEverythingUnplaced() {
         val groups = groups(isMainWithoutGroups = true)
         assertTrue(setOf(InboxTab.Main) == groups.tabsOf(conversation()))
-        assertTrue(InboxTab.Main !in groups.tabsOf(conversation(hasBankText = true)))
+        // Even a bank by its words stays in the main tab until the user puts it somewhere.
+        assertTrue(setOf(InboxTab.Main) == groups.tabsOf(conversation(hasBankText = true)))
     }
 
     @Test
@@ -125,6 +137,9 @@ class CategoryRulesTest {
         val asChat = groups(groupOf = mapOf(key to InboxTab.id(InboxTab.Chat)))
         assertEquals(setOf(InboxTab.Main, InboxTab.Chat), asChat.tabsOf(bankThread))
         assertEquals("چت", asChat.placeOf(bankThread))
+        // Placed by hand, it leaves a main tab that keeps only the unplaced.
+        val placed = groups(groupOf = mapOf(key to InboxTab.id(InboxTab.Chat)), isMainWithoutGroups = true)
+        assertEquals(setOf(InboxTab.Chat), placed.tabsOf(bankThread))
         // And the user's word can keep it out of every category, whatever its messages suggest.
         val nowhere = groups(groupOf = mapOf(key to InboxTab.NONE_ID))
         assertEquals(setOf(InboxTab.Main), nowhere.tabsOf(bankThread))

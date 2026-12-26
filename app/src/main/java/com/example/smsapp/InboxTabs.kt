@@ -611,8 +611,9 @@ internal fun AssignGroupDialog(
         title = { Text(if (addresses.size == 1) "گروه گفتگو" else "گروه ${addresses.size} گفتگو") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                // Automatic follows the messages; «بدون گروه» is the user's word that it belongs nowhere.
-                val choices: List<Pair<String?, String>> = listOf(null to "خودکار", InboxTab.NONE_ID to "بدون گروه") +
+                // «بدون گروه» is the user's word that it belongs nowhere, which is also where a
+                // conversation nobody has placed sits: the main tab.
+                val choices: List<Pair<String?, String>> = listOf(InboxTab.NONE_ID to "بدون گروه") +
                     InboxTab.defaultCategories.map { InboxTab.id(it) to InboxTab.label(it) } +
                     groups.names.map { it to it }
                 choices.forEach { (value, label) ->
