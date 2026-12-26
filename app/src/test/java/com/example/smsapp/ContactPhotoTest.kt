@@ -41,13 +41,11 @@ class ContactPhotoTest : AppTest() {
     fun aContactWithAPictureShowsItInsteadOfInitials() {
         settle()
         val deadline = System.currentTimeMillis() + 6_000
-        while (System.currentTimeMillis() < deadline &&
-            rule.onAllNodesWithContentDescription(address).fetchSemanticsNodes().isEmpty()
-        ) {
+        while (System.currentTimeMillis() < deadline && !shownIcon(address)) {
             Thread.sleep(100)
             idle()
         }
-        if (rule.onAllNodesWithContentDescription(address).fetchSemanticsNodes().isEmpty()) {
+        if (!shownIcon(address)) {
             fail("the picture of $address never came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
         }
     }

@@ -67,10 +67,18 @@ abstract class AppTest {
         Thread.sleep(700)
     }
 
-    protected fun shown(text: String): Boolean = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    /**
+     * Whether [text] is on screen. Fetching the semantics can itself throw the idle-sync failure on a loaded
+     * runner; that is read as "not there yet", and the polling helpers simply try again.
+     */
+    protected fun shown(text: String): Boolean = runCatching {
+        rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
 
     /** Everything with text on the screen, for the message of a failure. */
-    protected fun screenTexts(): String = rule.onAllNodesWithText("", substring = true)
+    protected fun screenTexts(): String = runCatching { screenTextsOrThrow() }.getOrDefault("")
+
+    private fun screenTextsOrThrow(): String = rule.onAllNodesWithText("", substring = true)
         .fetchSemanticsNodes()
         .mapNotNull { node ->
             if (SemanticsProperties.Text in node.config) {
@@ -257,10 +265,15 @@ abstract class AppTest {
     }
 
     /** The close button of the add-to-group screen is an icon, so it has no text. */
+    /** Whether an icon is on screen, reading an idle-sync failure while fetching as "not yet". */
+    protected fun shownIcon(description: String): Boolean = runCatching {
+        rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
+
     protected fun awaitIconShown(description: String, timeoutMs: Long = 6_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
-            if (rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()) return
+            if (shownIcon(description)) return
             if (System.currentTimeMillis() > deadline) {
                 fail("icon «$description» never came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
@@ -277,7 +290,7 @@ abstract class AppTest {
     /** Waits until an icon leaves the screen — the main tab hides with the bar while a thread is open. */
     protected fun awaitIconGone(description: String, timeoutMs: Long = 6_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()) {
+        while (shownIcon(description)) {
             if (System.currentTimeMillis() > deadline) {
                 fail("icon «$description» never left the screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
