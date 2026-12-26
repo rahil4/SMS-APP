@@ -97,8 +97,6 @@ internal data class ConversationGroups(
     val groupOf: Map<String, String>,
     /** Their messages come without a notification. */
     val mutedNames: Set<String>,
-    /** Whether the first tab leaves out the conversations of the groups. */
-    val isMainWithoutGroups: Boolean,
     /** The colour of the top bar of each group, as an ARGB number. A group without one has the usual blue. */
     val colors: Map<String, Int>,
     /** The tabs that show only conversations with unread messages, by [InboxTab.id]. */
@@ -128,15 +126,17 @@ internal data class ConversationGroups(
     fun hasAssignedTab(conversation: Conversation): Boolean = conversation.key in groupOf
 
     /**
-     * The tabs that show a conversation. An archived one is only in the archive, and from there it returns to its place.
-     * Nothing is sorted by what a conversation looks like any more: only the user's own word puts it
-     * anywhere, and what was never put anywhere — a new message included — stays in the main tab alone.
+     * The tabs that show a conversation: exactly one. An archived one is only in the archive, and
+     * from there it returns to its place. Nothing is sorted by what a conversation looks like: only
+     * the user's own word puts it anywhere, and what was never put anywhere — a new message included —
+     * sits in the main tab alone, while what was put somewhere sits only there. The main tab is for
+     * the unplaced.
      */
     fun tabsOf(conversation: Conversation): Set<InboxTab> {
         if (conversation.isArchived) return setOf(InboxTab.Archive)
         if (!hasAssignedTab(conversation)) return setOf(InboxTab.Main)
         val own = assignedTabOf(conversation) ?: return setOf(InboxTab.Main)
-        return if (isMainWithoutGroups) setOf(own) else setOf(InboxTab.Main, own)
+        return setOf(own)
     }
 
     /** Tells in a list of all conversations where one of them is, if it is not just in the first tab. */
@@ -214,7 +214,6 @@ internal object ConversationGroupsRepository {
     private const val GROUPS_KEY = "conversation_group_names"
     private const val ASSIGNMENTS_KEY = "conversation_group_assignments"
     private const val MUTED_GROUPS_KEY = "muted_conversation_groups"
-    private const val MAIN_WITHOUT_GROUPS_KEY = "main_tab_without_groups"
     private const val GROUP_COLORS_KEY = "conversation_group_colors"
     private const val UNREAD_ONLY_TABS_KEY = "unread_only_tabs"
     private const val GROUP_ICONS_KEY = "conversation_group_icons"
@@ -238,7 +237,6 @@ internal object ConversationGroupsRepository {
                 .associate { address -> conversationKey(address) to stored.optString(address) }
                 .filterValues { it in names || it in InboxTab.defaultIds || it == InboxTab.NONE_ID },
             mutedNames = preferences.getStringSet(MUTED_GROUPS_KEY, null).orEmpty().toSet(),
-            isMainWithoutGroups = names.isNotEmpty() && preferences.getBoolean(MAIN_WITHOUT_GROUPS_KEY, false),
             colors = runCatching { JSONObject(preferences.getString(GROUP_COLORS_KEY, null) ?: "{}") }.getOrDefault(JSONObject())
                 .let { stored ->
                     stored.keys().asSequence()
@@ -346,9 +344,6 @@ internal object ConversationGroupsRepository {
         val mutedNames = load(context).mutedNames
         change(context) { putStringSet(MUTED_GROUPS_KEY, if (muted) mutedNames + name else mutedNames - name) }
     }
-
-    fun setMainWithoutGroups(context: Context, withoutGroups: Boolean) =
-        change(context) { putBoolean(MAIN_WITHOUT_GROUPS_KEY, withoutGroups) }
 
     /** The colour of a group's top bar. With [argb] as null the usual blue is back. */
     fun setGroupColor(context: Context, name: String, argb: Int?) {

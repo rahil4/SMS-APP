@@ -518,8 +518,7 @@ class MultiMoveTest : AppTest() {
         clickTab("دو")
         settleLong()
         assertShown(people[0])
-        clickTab("همه")
-        settleLong()
+        // It sits only in «دو» now, so it is archived from there.
         longPress(people[0])
         clickMenuItem("بایگانی گفتگو")
         settleLong()
@@ -546,9 +545,10 @@ class MultiMoveTest : AppTest() {
         createGroup("یک")
         fillGroup("یک", people)
         people.forEach { assertShown(it) }
+        // Placed in the group, they have left the main tab: only the unplaced live there.
         clickTab("همه")
         settleLong()
-        people.forEach { assertShown(it) }
+        people.forEach { assertGone(it) }
     }
 }
 

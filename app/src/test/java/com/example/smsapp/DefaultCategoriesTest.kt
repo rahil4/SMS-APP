@@ -108,33 +108,41 @@ class DefaultCategoriesTest : AppTest() {
         assertShown("ShopInfo")
         clickTab("سامانه‌ها")
         assertGone("ShopInfo")
+        // And it has left the main tab: only the unplaced live there now.
+        clickTab("همه")
+        assertGone("ShopInfo")
     }
 
     @Test
-    fun handingItBackToNoGroupKeepsItOnlyInTheMainTab() {
+    fun handingItBackToNoGroupReturnsItToTheMainTab() {
         settleLong()
         longPress("ShopInfo")
         clickMenuItem("گروه گفتگو")
         chooseGroupInDialog("بانک")
         settleLong()
+        // Placed in the bank, it has left the main tab; take it back from the bank's tab.
+        clickTab("همه")
+        assertGone("ShopInfo")
+        clickTab("بانک")
+        assertShown("ShopInfo")
         longPress("ShopInfo")
         clickMenuItem("گروه گفتگو")
         chooseGroupInDialog("بدون گروه")
         settleLong()
         clickTab("بانک")
         assertGone("ShopInfo")
-        clickTab("سامانه‌ها")
-        assertGone("ShopInfo")
         clickTab("همه")
         assertShown("ShopInfo")
     }
 
     @Test
-    fun colouringChosenConversationsRepaintsTheirCategories() {
+    fun colouringChosenConversationsRepaintsTheirCategory() {
         settleLong()
-        // Colour follows where the user put them: the bank and the chat, both by hand.
+        // Colour follows where the user put them: both by hand into the bank, which they then leave.
         longPressRowPickGroup("1000456", "بانک")
-        longPressRowPickGroup("09120002222", "چت")
+        longPressRowPickGroup("09120002222", "بانک")
+        clickTab("بانک")
+        settleLong()
         longPress("1000456")
         clickMenuItem("انتخاب گفتگو برای عملیات گروهی")
         rule.onNodeWithText("09120002222").performClick()
@@ -146,7 +154,6 @@ class DefaultCategoriesTest : AppTest() {
         val expected = GroupBarPalette.first { it.name == "زرشکی" }.color.toArgb()
         val colors = ConversationGroupsRepository.load(rule.activity).colors
         assertEquals(expected, colors[InboxTab.id(InboxTab.Bank)])
-        assertEquals(expected, colors[InboxTab.id(InboxTab.Chat)])
     }
 
     @Test

@@ -9,7 +9,8 @@ import org.junit.Test
  * Which default category a conversation belongs to by what it is: the bank by its words and its sender,
  * the systems by a sender that is no person, a chat when the two sides have both sent. That still says
  * what a sender is, but it no longer sorts anything: only the user's own word — a group of one's own,
- * a default category by hand, or nowhere — puts a conversation anywhere, and the rest stay in the main tab.
+ * a default category by hand, or nowhere — puts a conversation anywhere, and the rest stay alone in
+ * the main tab, while the placed sit only where they were placed.
  */
 class CategoryRulesTest {
 
@@ -38,12 +39,10 @@ class CategoryRulesTest {
     private fun groups(
         names: List<String> = emptyList(),
         groupOf: Map<String, String> = emptyMap(),
-        isMainWithoutGroups: Boolean = false,
     ) = ConversationGroups(
         names = names,
         groupOf = groupOf,
         mutedNames = emptySet(),
-        isMainWithoutGroups = isMainWithoutGroups,
         colors = emptyMap(),
         unreadOnlyTabs = emptySet(),
     )
@@ -59,10 +58,8 @@ class CategoryRulesTest {
         val chat = conversation(hasOutgoing = true)
         // By what it is, it is still a chat...
         assertEquals(InboxTab.Chat, autoTabOf(chat))
-        // ...but nothing is sorted by that any more: unplaced, it sits in the main tab alone,
-        // and the main tab without groups does not push it out either.
+        // ...but nothing is sorted by that any more: unplaced, it sits in the main tab alone.
         assertEquals(setOf(InboxTab.Main), groups().tabsOf(chat))
-        assertEquals(setOf(InboxTab.Main), groups(isMainWithoutGroups = true).tabsOf(chat))
         assertNull(groups().placeOf(chat))
     }
 
@@ -111,7 +108,7 @@ class CategoryRulesTest {
             names = listOf("خانواده"),
             groupOf = mapOf(conversationKey(bankThread.address) to "خانواده"),
         )
-        assertEquals(setOf(InboxTab.Main, InboxTab.Group("خانواده")), groups.tabsOf(bankThread))
+        assertEquals(setOf(InboxTab.Group("خانواده")), groups.tabsOf(bankThread))
         assertEquals("خانواده", groups.placeOf(bankThread))
     }
 
@@ -123,11 +120,10 @@ class CategoryRulesTest {
     }
 
     @Test
-    fun theMainTabWithoutGroupsKeepsEverythingUnplaced() {
-        val groups = groups(isMainWithoutGroups = true)
-        assertTrue(setOf(InboxTab.Main) == groups.tabsOf(conversation()))
-        // Even a bank by its words stays in the main tab until the user puts it somewhere.
-        assertTrue(setOf(InboxTab.Main) == groups.tabsOf(conversation(hasBankText = true)))
+    fun anUnplacedThreadStaysInTheMainTab() {
+        // Even a bank by its words sits in the main tab until the user puts it somewhere.
+        assertTrue(setOf(InboxTab.Main) == groups().tabsOf(conversation()))
+        assertTrue(setOf(InboxTab.Main) == groups().tabsOf(conversation(hasBankText = true)))
     }
 
     @Test
@@ -135,11 +131,9 @@ class CategoryRulesTest {
         val bankThread = conversation(address = "1000456", hasBankText = true)
         val key = conversationKey(bankThread.address)
         val asChat = groups(groupOf = mapOf(key to InboxTab.id(InboxTab.Chat)))
-        assertEquals(setOf(InboxTab.Main, InboxTab.Chat), asChat.tabsOf(bankThread))
+        // Placed by hand, it sits only in the chat tab — the main tab is for the unplaced.
+        assertEquals(setOf(InboxTab.Chat), asChat.tabsOf(bankThread))
         assertEquals("چت", asChat.placeOf(bankThread))
-        // Placed by hand, it leaves a main tab that keeps only the unplaced.
-        val placed = groups(groupOf = mapOf(key to InboxTab.id(InboxTab.Chat)), isMainWithoutGroups = true)
-        assertEquals(setOf(InboxTab.Chat), placed.tabsOf(bankThread))
         // And the user's word can keep it out of every category, whatever its messages suggest.
         val nowhere = groups(groupOf = mapOf(key to InboxTab.NONE_ID))
         assertEquals(setOf(InboxTab.Main), nowhere.tabsOf(bankThread))
