@@ -39,12 +39,14 @@ class CategoryRulesTest {
     private fun groups(
         names: List<String> = emptyList(),
         groupOf: Map<String, String> = emptyMap(),
+        spamKeys: Set<String> = emptySet(),
     ) = ConversationGroups(
         names = names,
         groupOf = groupOf,
         mutedNames = emptySet(),
         colors = emptyMap(),
         unreadOnlyTabs = emptySet(),
+        spamKeys = spamKeys,
     )
 
     @Test
@@ -124,6 +126,28 @@ class CategoryRulesTest {
         // Even a bank by its words sits in the main tab until the user puts it somewhere.
         assertTrue(setOf(InboxTab.Main) == groups().tabsOf(conversation()))
         assertTrue(setOf(InboxTab.Main) == groups().tabsOf(conversation(hasBankText = true)))
+    }
+
+    @Test
+    fun aSpammedThreadLeavesEveryTabForTheSpamScreen() {
+        val thread = conversation(address = "1000456")
+        val spammed = groups(spamKeys = setOf(thread.key))
+        // In no tab of the bar — only the spam screen itself, like the trash.
+        assertEquals(setOf(InboxTab.Spam), spammed.tabsOf(thread))
+        assertTrue(spammed.isSpam(thread))
+        assertEquals("اسپم", spammed.placeOf(thread))
+    }
+
+    @Test
+    fun spamWinsOverTheArchiveAndAGroup() {
+        val thread = conversation(address = "1000456", isArchived = true)
+        val key = conversationKey(thread.address)
+        val spammed = groups(
+            names = listOf("دو"),
+            groupOf = mapOf(key to "دو"),
+            spamKeys = setOf(thread.key),
+        )
+        assertEquals(setOf(InboxTab.Spam), spammed.tabsOf(thread))
     }
 
     @Test

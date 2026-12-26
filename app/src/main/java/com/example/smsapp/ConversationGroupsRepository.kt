@@ -27,6 +27,9 @@ internal sealed interface InboxTab {
 
     data object Archive : InboxTab
 
+    /** Marked as spam by the user: in no tab of the bar, seen only on the spam screen. */
+    data object Spam : InboxTab
+
     companion object {
         // No group can have these names, because spaces around a name are cut off.
         private const val MAIN_ID = " main"
@@ -34,6 +37,7 @@ internal sealed interface InboxTab {
         private const val BANK_ID = " bank"
         private const val SYSTEMS_ID = " systems"
         private const val ARCHIVE_ID = " archive"
+        private const val SPAM_ID = " spam"
 
         /** Stored for a conversation the user kept out of every category, whatever its messages suggest. */
         const val NONE_ID = " none"
@@ -51,6 +55,7 @@ internal sealed interface InboxTab {
             Systems -> SYSTEMS_ID
             is Group -> tab.name
             Archive -> ARCHIVE_ID
+            Spam -> SPAM_ID
         }
 
         /** The tab a stored id stands for, if any. */
@@ -60,6 +65,7 @@ internal sealed interface InboxTab {
             BANK_ID -> Bank
             SYSTEMS_ID -> Systems
             ARCHIVE_ID -> Archive
+            SPAM_ID -> Spam
             else -> null
         }
 
@@ -71,6 +77,7 @@ internal sealed interface InboxTab {
             Systems -> "سامانه‌ها"
             is Group -> tab.name
             Archive -> "بایگانی"
+            Spam -> "اسپم"
         }
 
         val Saver: Saver<InboxTab, String> = Saver(
@@ -82,6 +89,7 @@ internal sealed interface InboxTab {
                     BANK_ID -> Bank
                     SYSTEMS_ID -> Systems
                     ARCHIVE_ID -> Archive
+                    SPAM_ID -> Spam
                     else -> Group(id)
                 }
             },
@@ -105,12 +113,17 @@ internal data class ConversationGroups(
     val icons: Map<String, String> = emptyMap(),
     /** The tabs switched off in the settings. Their conversations are still in the main tab. */
     val hiddenTabs: Set<String> = emptySet(),
+    /** The conversations the user marked as spam, by [Conversation.key]. They sit in no tab of the bar. */
+    val spamKeys: Set<String> = emptySet(),
 ) {
     fun isUnreadOnly(tab: InboxTab) = InboxTab.id(tab) in unreadOnlyTabs
 
     fun isVisible(tab: InboxTab) = InboxTab.id(tab) !in hiddenTabs
 
     fun isMuted(tab: InboxTab) = InboxTab.id(tab) in mutedNames
+
+    /** Whether the user marked this conversation as spam. */
+    fun isSpam(conversation: Conversation): Boolean = conversation.key in spamKeys
 
     /**
      * The tab a conversation was put in by hand, if it was: one's own group, a default category, or
@@ -133,6 +146,7 @@ internal data class ConversationGroups(
      * the unplaced.
      */
     fun tabsOf(conversation: Conversation): Set<InboxTab> {
+        if (isSpam(conversation)) return setOf(InboxTab.Spam)
         if (conversation.isArchived) return setOf(InboxTab.Archive)
         if (!hasAssignedTab(conversation)) return setOf(InboxTab.Main)
         val own = assignedTabOf(conversation) ?: return setOf(InboxTab.Main)
@@ -141,6 +155,7 @@ internal data class ConversationGroups(
 
     /** Tells in a list of all conversations where one of them is, if it is not just in the first tab. */
     fun placeOf(conversation: Conversation): String? = when {
+        isSpam(conversation) -> "اسپم"
         conversation.isArchived -> "بایگانی"
         hasAssignedTab(conversation) -> assignedTabOf(conversation)?.let { InboxTab.label(it) }
         else -> null
@@ -218,9 +233,10 @@ internal object ConversationGroupsRepository {
     private const val UNREAD_ONLY_TABS_KEY = "unread_only_tabs"
     private const val GROUP_ICONS_KEY = "conversation_group_icons"
     private const val HIDDEN_TABS_KEY = "hidden_tabs"
+    private const val SPAM_KEY = "spam_conversations"
 
     /** The names of the other tabs. */
-    private val reservedNames = setOf("همه", "اصلی", "بایگانی", "چت", "بانک", "سامانه‌ها")
+    private val reservedNames = setOf("همه", "اصلی", "بایگانی", "اسپم", "چت", "بانک", "سامانه‌ها")
 
     /** Compose does not notice that a preference has changed. A screen that shows the groups reads them again when this has. */
     var changes by mutableIntStateOf(0)
@@ -254,6 +270,7 @@ internal object ConversationGroupsRepository {
             hiddenTabs = preferences.getStringSet(HIDDEN_TABS_KEY, null).orEmpty()
                 .filter { it in names || it in InboxTab.defaultIds }
                 .toSet(),
+            spamKeys = preferences.getStringSet(SPAM_KEY, null).orEmpty().toSet(),
         )
     }
 
@@ -339,6 +356,19 @@ internal object ConversationGroupsRepository {
         names.add(to, names.removeAt(from))
         change(context) { putNames(names) }
     }
+
+    /** Marks conversations as spam, or takes the mark off them: they leave every tab, or come back to their place. */
+    fun setSpam(context: Context, addresses: Set<String>, spam: Boolean) {
+        val keys = addresses.mapTo(mutableSetOf(), ::conversationKey)
+        val current = preferences(context).getStringSet(SPAM_KEY, null).orEmpty()
+        change(context) {
+            putStringSet(SPAM_KEY, if (spam) current + keys else current - keys)
+        }
+    }
+
+    /** Whether anything from this sender was marked as spam. */
+    fun isSpam(context: Context, address: String): Boolean =
+        conversationKey(address) in load(context).spamKeys
 
     fun setMuted(context: Context, name: String, muted: Boolean) {
         val mutedNames = load(context).mutedNames
