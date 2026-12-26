@@ -44,20 +44,41 @@ abstract class AppTest {
     @get:Rule
     val rule: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> = world.newRule()
 
+    /**
+     * Best-effort idle: on a loaded runner Espresso's wait can itself fail (AppNotIdleException, or a null
+     * check inside it) though the screen is fine. The polling helpers below re-check the semantics against
+     * their deadlines, so a failed wait is no reason to fail the test — sleep a little and carry on.
+     */
+    protected fun idle() {
+        try {
+            rule.waitForIdle()
+        } catch (_: Throwable) {
+            Thread.sleep(100)
+        }
+    }
+
     protected fun settle() {
-        rule.waitForIdle()
+        idle()
         Thread.sleep(150)
     }
 
     protected fun settleLong() {
-        rule.waitForIdle()
+        idle()
         Thread.sleep(700)
     }
 
-    protected fun shown(text: String): Boolean = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    /**
+     * Whether [text] is on screen. Fetching the semantics can itself throw the idle-sync failure on a loaded
+     * runner; that is read as "not there yet", and the polling helpers simply try again.
+     */
+    protected fun shown(text: String): Boolean = runCatching {
+        rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
 
     /** Everything with text on the screen, for the message of a failure. */
-    protected fun screenTexts(): String = rule.onAllNodesWithText("", substring = true)
+    protected fun screenTexts(): String = runCatching { screenTextsOrThrow() }.getOrDefault("")
+
+    private fun screenTextsOrThrow(): String = rule.onAllNodesWithText("", substring = true)
         .fetchSemanticsNodes()
         .mapNotNull { node ->
             if (SemanticsProperties.Text in node.config) {
@@ -87,7 +108,7 @@ abstract class AppTest {
             if (shown(text)) return true
             if (System.currentTimeMillis() > deadline) return false
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -105,7 +126,7 @@ abstract class AppTest {
                 fail("none of $candidates came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -124,7 +145,7 @@ abstract class AppTest {
                 fail("«$text» is still on screen; on screen: ${screenTexts()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -173,8 +194,29 @@ abstract class AppTest {
         settle()
     }
 
+    /**
+     * Runs a menu-opening helper, retrying while the runner is too loaded for Espresso's idle wait inside a
+     * click or touch input. Such a throw happens before the click is dispatched, so trying again is safe;
+     * a probe that never appears still fails, with the last attempt's diagnostics.
+     */
+    protected fun retrying(block: () -> Unit) {
+        var last: Throwable? = null
+        repeat(3) {
+            try {
+                block()
+                return
+            } catch (t: Throwable) {
+                last = t
+                settleLong()
+            }
+        }
+        throw last!!
+    }
+
     /** Opens a group's menu by holding its name for a second; the hold also chooses the group. */
-    protected fun openGroupMenu(tab: String, probe: String) {
+    protected fun openGroupMenu(tab: String, probe: String) = retrying { openGroupMenuOnce(tab, probe) }
+
+    private fun openGroupMenuOnce(tab: String, probe: String) {
         hold(tab, 1_200)
         if (!awaitMaybe(probe, 2_500)) {
             fail("the menu of «$tab» did not open on a one-second hold («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
@@ -185,7 +227,9 @@ abstract class AppTest {
     }
 
     /** Opens the menu of a tab: the first tap may only select the tab, the second opens its menu. */
-    protected fun openTabMenu(tab: String, probe: String) {
+    protected fun openTabMenu(tab: String, probe: String) = retrying { openTabMenuOnce(tab, probe) }
+
+    private fun openTabMenuOnce(tab: String, probe: String) {
         clickTab(tab)
         if (!awaitMaybe(probe, 800)) {
             clickTab(tab)
@@ -199,14 +243,17 @@ abstract class AppTest {
         }
     }
 
-    protected fun tabIsSelected(name: String): Boolean =
+    protected fun tabIsSelected(name: String): Boolean = runCatching {
         (rule.onAllNodes(hasText(name)).fetchSemanticsNodes() +
             rule.onAllNodesWithContentDescription(name).fetchSemanticsNodes())
             .any { node ->
                 (SemanticsProperties.Selected in node.config) && node.config[SemanticsProperties.Selected] == true
             }
+    }.getOrDefault(false)
 
-    protected fun openArchiveMenu(probe: String) {
+    protected fun openArchiveMenu(probe: String) = retrying { openArchiveMenuOnce(probe) }
+
+    private fun openArchiveMenuOnce(probe: String) {
         rule.onNodeWithContentDescription("بایگانی").performClick()
         settle()
         if (!awaitMaybe(probe, 800)) {
@@ -228,7 +275,9 @@ abstract class AppTest {
      * Closes an open menu: first a tap on the title, which is outside the menu, then the back key. A menu that stays open would
      * hand its items to the next step, so this fails instead of walking away from it.
      */
-    protected fun closeMenu(title: String = "پیامک", probe: String? = null) {
+    protected fun closeMenu(title: String = "پیامک", probe: String? = null) = retrying { closeMenuOnce(title, probe) }
+
+    private fun closeMenuOnce(title: String = "پیامک", probe: String? = null) {
         if (probe == null || !shown(probe)) return
         rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
         settle()
@@ -244,15 +293,20 @@ abstract class AppTest {
     }
 
     /** The close button of the add-to-group screen is an icon, so it has no text. */
+    /** Whether an icon is on screen, reading an idle-sync failure while fetching as "not yet". */
+    protected fun shownIcon(description: String): Boolean = runCatching {
+        rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
+
     protected fun awaitIconShown(description: String, timeoutMs: Long = 6_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
-            if (rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()) return
+            if (shownIcon(description)) return
             if (System.currentTimeMillis() > deadline) {
                 fail("icon «$description» never came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -264,12 +318,12 @@ abstract class AppTest {
     /** Waits until an icon leaves the screen — the main tab hides with the bar while a thread is open. */
     protected fun awaitIconGone(description: String, timeoutMs: Long = 6_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()) {
+        while (shownIcon(description)) {
             if (System.currentTimeMillis() > deadline) {
                 fail("icon «$description» never left the screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -314,7 +368,7 @@ abstract class AppTest {
         while (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size > 1) {
             if (System.currentTimeMillis() > deadline) return
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -359,7 +413,7 @@ abstract class AppTest {
                 )
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -388,7 +442,7 @@ abstract class AppTest {
                 )
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 

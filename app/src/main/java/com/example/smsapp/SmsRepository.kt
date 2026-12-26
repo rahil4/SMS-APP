@@ -401,11 +401,29 @@ internal object SmsRepository {
     }
 
     /** Deletes what the trash holds of the conversation, and counts the messages and the draft. Later messages stay. */
-    fun deleteConversationPermanently(context: Context, address: String): Int {
-        val trashed = messagesOf(context, address, inTrash = true)
-        val deletedMessages = context.contentResolver.delete(Telephony.Sms.CONTENT_URI, trashed.condition, trashed.arguments)
-        val deletedDrafts = if (Drafts.get(context, address, inTrash = true) == null) 0 else 1
-        Drafts.remove(context, address, inTrash = true)
+    /**
+     * Deletes a conversation for good. From the trash only the messages that were trashed go — what the sender wrote
+     * after the move stays in the inbox. From the spam screen ([onlyTrashed] false) the conversation never entered
+     * the trash, so every message of it goes, along with its drafts on both sides.
+     */
+    fun deleteConversationPermanently(context: Context, address: String, onlyTrashed: Boolean = true): Int {
+        fun deleteMessages(inTrash: Boolean): Int {
+            val messages = messagesOf(context, address, inTrash = inTrash)
+            return context.contentResolver.delete(Telephony.Sms.CONTENT_URI, messages.condition, messages.arguments)
+        }
+        val deletedMessages = if (onlyTrashed) {
+            deleteMessages(inTrash = true)
+        } else {
+            deleteMessages(inTrash = true) + deleteMessages(inTrash = false)
+        }
+        val deletedDrafts = listOf(true, false).count { inTrash ->
+            if (Drafts.get(context, address, inTrash = inTrash) == null) {
+                false
+            } else {
+                Drafts.remove(context, address, inTrash = inTrash)
+                true
+            }
+        }
         removeTrashEntries(context, address)
         unarchiveIfGone(context, address)
         return deletedMessages + deletedDrafts
