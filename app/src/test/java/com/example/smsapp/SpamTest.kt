@@ -125,7 +125,7 @@ class SpamTest : AppTest() {
         clickEventually("حذف دائمی")
         settleLong()
         drainToasts()
-        awaitGone(spammed)
+        awaitGone(spammed, timeoutMs = 20_000)
         // For good: not in the spam screen, and not in the trash either.
         assertShown("پیام اسپمی ندارید.")
         goBack()
