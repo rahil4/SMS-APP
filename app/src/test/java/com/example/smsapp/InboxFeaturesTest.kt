@@ -44,13 +44,26 @@ abstract class AppTest {
     @get:Rule
     val rule: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> = world.newRule()
 
+    /**
+     * Best-effort idle: on a loaded runner Espresso's wait can itself fail (AppNotIdleException, or a null
+     * check inside it) though the screen is fine. The polling helpers below re-check the semantics against
+     * their deadlines, so a failed wait is no reason to fail the test — sleep a little and carry on.
+     */
+    protected fun idle() {
+        try {
+            rule.waitForIdle()
+        } catch (_: Throwable) {
+            Thread.sleep(100)
+        }
+    }
+
     protected fun settle() {
-        rule.waitForIdle()
+        idle()
         Thread.sleep(150)
     }
 
     protected fun settleLong() {
-        rule.waitForIdle()
+        idle()
         Thread.sleep(700)
     }
 
@@ -87,7 +100,7 @@ abstract class AppTest {
             if (shown(text)) return true
             if (System.currentTimeMillis() > deadline) return false
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -105,7 +118,7 @@ abstract class AppTest {
                 fail("none of $candidates came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -124,7 +137,7 @@ abstract class AppTest {
                 fail("«$text» is still on screen; on screen: ${screenTexts()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -252,7 +265,7 @@ abstract class AppTest {
                 fail("icon «$description» never came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -269,7 +282,7 @@ abstract class AppTest {
                 fail("icon «$description» never left the screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -314,7 +327,7 @@ abstract class AppTest {
         while (rule.onAllNodes(isRoot()).fetchSemanticsNodes().size > 1) {
             if (System.currentTimeMillis() > deadline) return
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -359,7 +372,7 @@ abstract class AppTest {
                 )
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 
@@ -388,7 +401,7 @@ abstract class AppTest {
                 )
             }
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
     }
 

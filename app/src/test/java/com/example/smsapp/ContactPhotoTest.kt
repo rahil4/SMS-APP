@@ -45,7 +45,7 @@ class ContactPhotoTest : AppTest() {
             rule.onAllNodesWithContentDescription(address).fetchSemanticsNodes().isEmpty()
         ) {
             Thread.sleep(100)
-            rule.waitForIdle()
+            idle()
         }
         if (rule.onAllNodesWithContentDescription(address).fetchSemanticsNodes().isEmpty()) {
             fail("the picture of $address never came on screen; on screen: ${screenTexts()} ;; ${worldProbe()}")
