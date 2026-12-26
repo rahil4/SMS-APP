@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,24 +54,6 @@ class SettingsChromeTest : AppTest() {
         TabIconSize.size.value = TabIconSize.Default
         TabIconSize.load(rule.activity)
         assertEquals(34, TabIconSize.size.value)
-    }
-
-    @Test
-    fun hidingGroupMessagesLivesInTheSettingsToo() {
-        settleLong()
-        createGroup("یک")
-        clickIcon("گزینه‌های بیشتر")
-        clickOn("تنظیمات")
-
-        // The same switch the main tab's menu carries, here among the categories.
-        rule.onNodeWithContentDescription("عدم نمایش پیام‌های گروه‌ها در اینباکس").performScrollTo().performClick()
-        settle()
-        assertTrue(ConversationGroupsRepository.load(rule.activity).isMainWithoutGroups)
-
-        // And the main tab answers to its new name.
-        clickIcon("بازگشت")
-        settleLong()
-        awaitIconShown("اصلی")
     }
 
     @Test

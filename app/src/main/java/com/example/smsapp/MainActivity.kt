@@ -2022,7 +2022,7 @@ private fun InboxScreen(
                                 unreadOnly -> "پیام خوانده‌نشده‌ای نیست."
                                 tab == InboxTab.Archive -> "گفتگوی بایگانی‌شده‌ای ندارید."
                                 tab is InboxTab.Group -> "هنوز گفتگویی در این گروه نیست."
-                                groups.isMainWithoutGroups -> "گفتگویی بدون گروه ندارید."
+                                tab == InboxTab.Main -> "گفتگویی بدون گروه ندارید."
                                 else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
                             },
                         )
@@ -2219,23 +2219,6 @@ private fun SettingsScreen(
             val tab = InboxTab.Group(name)
             CategorySettingRow(tab, groups, visible = groups.isVisible(tab), onClick = { renamingGroup = name }) {
                 onTabVisibilityChange(tab, it)
-            }
-        }
-        if (groups.names.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "عدم نمایش پیام‌های گروه‌ها در اینباکس",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Switch(
-                    checked = groups.isMainWithoutGroups,
-                    onCheckedChange = { ConversationGroupsRepository.setMainWithoutGroups(context, it) },
-                    modifier = Modifier.semantics { contentDescription = "عدم نمایش پیام‌های گروه‌ها در اینباکس" },
-                )
             }
         }
         SettingRow("اندازهٔ آیکن‌ها", TabIconSize.labelOf(TabIconSize.size.value)) { choosingIconSize = true }

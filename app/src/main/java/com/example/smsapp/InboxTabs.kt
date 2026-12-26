@@ -171,7 +171,7 @@ internal fun InboxTabs(
     ) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp)) {
             LabelTab(
-                label = if (groups.isMainWithoutGroups) "اصلی" else "همه",
+                label = "همه",
                 icon = {
                     InboxGlyph(
                         tint = tabColor(selected == InboxTab.Main, contentColor),
@@ -184,11 +184,6 @@ internal fun InboxTabs(
                 contentColor = contentColor,
                 onSelect = { onSelect(InboxTab.Main) },
             ) { close ->
-                if (groups.names.isNotEmpty()) {
-                    SwitchItem("گفتگوهای گروه‌ها را نشان نده", groups.isMainWithoutGroups) {
-                        ConversationGroupsRepository.setMainWithoutGroups(context, it)
-                    }
-                }
                 SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(InboxTab.Main)) {
                     ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Main), it)
                 }
