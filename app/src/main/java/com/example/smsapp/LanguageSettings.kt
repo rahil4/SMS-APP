@@ -30,7 +30,7 @@ internal object LanguageSettings {
     /** Back to the stored choice; runs at every app start, before a screen reads it. */
     fun load(context: Context) {
         val stored = preferences(context).getString(KEY, null)
-        code = if (stored in options) stored else Persian
+        code = stored?.takeIf { it in options } ?: Persian
     }
 
     fun set(context: Context, value: String) {
@@ -42,7 +42,7 @@ internal object LanguageSettings {
     /** A context whose strings and configuration follow the stored language, for code off composition. */
     fun localizedContext(context: Context): Context {
         val stored = preferences(context).getString(KEY, null)
-        val language = if (stored in options) stored else code
+        val language = stored?.takeIf { it in options } ?: code
         return localizedContext(context, language)
     }
 

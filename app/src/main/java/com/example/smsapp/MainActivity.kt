@@ -845,7 +845,7 @@ private fun SmsApp(
                 }
                 val key = conversationKey(number)
                 if (selectedRecipients.none { conversationKey(it.number) == key }) {
-                    selectedRecipients = selectedRecipients + recipient(name = number, number = number)
+                    selectedRecipients = selectedRecipients + recipient(name = number, number = number, phoneType = context.getString(R.string.number_word))
                 }
                 showAddRecipientNumberDialog = false
             }
@@ -1237,7 +1237,7 @@ private fun SmsApp(
                                 }
                             } else if (selectedMessageIds.isNotEmpty()) {
                                 IconButton(onClick = ::copySelectedMessages) {
-                                    Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.copy))
+                                    Icon(AppIcons.Copy, contentDescription = stringResource(R.string.copy))
                                 }
                                 IconButton(onClick = { showDeleteSelectionDialog = true }) {
                                     Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete_selected_messages))
@@ -3106,20 +3106,20 @@ internal data class RecipientContact(
 )
 
 /** A recipient that was not chosen from the contacts just now. */
-private fun recipient(name: String, number: String) = RecipientContact(
+private fun recipient(name: String, number: String, phoneType: String) = RecipientContact(
     rowId = "manual:$number",
     contactId = "",
     name = name,
     number = number,
-    phoneType = stringResource(R.string.number_word),
+    phoneType = phoneType,
     photoUri = null,
     isFavorite = false,
 )
 
 /** Keeps the recipients of a new message when Android starts the screen again, for example because the phone was turned. */
 private val RecipientsSaver = listSaver<List<RecipientContact>, String>(
-    save = { recipients -> recipients.flatMap { listOf(it.name, it.number) } },
-    restore = { saved -> saved.chunked(2).map { (name, number) -> recipient(name, number) } },
+    save = { recipients -> recipients.flatMap { listOf(it.name, it.number, it.phoneType) } },
+    restore = { saved -> saved.chunked(3).map { (name, number, phoneType) -> recipient(name, number, phoneType) } },
 )
 
 private data class RecipientContactGroup(

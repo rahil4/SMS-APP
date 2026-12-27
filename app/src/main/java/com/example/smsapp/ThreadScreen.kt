@@ -50,6 +50,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -591,7 +592,7 @@ private fun MessageBubble(
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.copy))
+                        Icon(AppIcons.Copy, contentDescription = stringResource(R.string.copy))
                     }
                 }
             },
@@ -605,7 +606,7 @@ private fun MessageBubble(
 
 /** Puts [digits] on the clipboard, ready to paste into a dialler or a bank app. */
 private fun Context.copyNumber(digits: String) {
-    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.number_word), digits))
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(getString(R.string.number_word), digits))
 }
 
 private fun withLinks(body: String): AnnotatedString {
