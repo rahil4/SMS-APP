@@ -36,6 +36,9 @@ class TestWorld {
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
         rows.clear()
+        // The language is held in a process-wide store as well as in these preferences: a test that
+        // switches it must not leave every later test reading English words.
+        LanguageSettings.set(context, LanguageSettings.Persian)
         clearContactPhotoCache()
         ShadowContentResolver.registerProviderInternal("sms", FakeSmsProvider(rows))
         shadowOf(context as Application).grantPermissions(

@@ -45,7 +45,7 @@ internal object MessageNotifications {
 
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "پیامک‌های دریافتی", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL_ID, LanguageSettings.localizedString(context, R.string.channel_incoming), NotificationManager.IMPORTANCE_DEFAULT),
         )
         val openApp = Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_ADDRESS, address)

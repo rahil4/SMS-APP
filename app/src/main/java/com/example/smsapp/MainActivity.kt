@@ -1,9 +1,11 @@
 package com.example.smsapp
 
 import android.Manifest
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -193,7 +195,7 @@ class MainActivity : ComponentActivity() {
         if (isDefaultSmsApp) {
             requestSmsPermissions()
         } else {
-            toast("برنامه به‌عنوان پیامک پیش‌فرض انتخاب نشد. اگر در فهرست نیست، اندروید آن را واجد شرایط تشخیص نداده است.")
+            toast(LanguageSettings.localizedString(this, R.string.not_chosen_as_default))
         }
         refreshToken++
     }
@@ -207,12 +209,18 @@ class MainActivity : ComponentActivity() {
         val canSend = listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
             .all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         if (canSend) sendNow(queued)
-        else toast("برای ارسال پیامک، اجازهٔ ارسال پیام و وضعیت تلفن لازم است.")
+        else toast(LanguageSettings.localizedString(this, R.string.send_permissions_needed))
     }
 
     private val contactsPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasContactsPermission = granted
         refreshToken++
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        // The chosen language from the first frame: the activity's configuration carries it into
+        // every window it owns — menus and dialogs resolve their words from it, not from the device.
+        super.attachBaseContext(LanguageSettings.localizedContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -222,6 +230,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        LanguageSettings.load(this)
         updateDefaultRole()
         incomingAddress = intent.getStringExtra(EXTRA_ADDRESS)
             ?: intent.data?.schemeSpecificPart?.substringBefore('?')
@@ -293,7 +302,7 @@ class MainActivity : ComponentActivity() {
 
     internal fun installDownloadedUpdate(file: File) {
         if (!file.exists()) {
-            toast("فایل به‌روزرسانی پیدا نشد؛ دوباره آن را دریافت کنید.")
+            toast(LanguageSettings.localizedString(this, R.string.update_file_missing))
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
@@ -302,9 +311,9 @@ class MainActivity : ComponentActivity() {
                 startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
                 )
-                toast("اجازهٔ نصب از این برنامه را فعال کنید؛ سپس نصب ادامه پیدا می‌کند.")
+                toast(LanguageSettings.localizedString(this, R.string.allow_install_from_app))
             } catch (_: Exception) {
-                toast("تنظیم اجازهٔ نصب از این برنامه باز نشد.")
+                toast(LanguageSettings.localizedString(this, R.string.install_permission_settings_failed))
             }
             return
         }
@@ -319,7 +328,7 @@ class MainActivity : ComponentActivity() {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(installIntent)
         } catch (_: Exception) {
-            toast("بازکردن نصب‌کنندهٔ Android ممکن نشد. فایل APK را دوباره دریافت کنید.")
+            toast(LanguageSettings.localizedString(this, R.string.installer_open_failed))
         }
     }
 
@@ -332,7 +341,7 @@ class MainActivity : ComponentActivity() {
             val request = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val roleManager = getSystemService(RoleManager::class.java)
                 if (roleManager == null || !roleManager.isRoleAvailable(RoleManager.ROLE_SMS)) {
-                    toast("نقش برنامهٔ پیامک در این دستگاه در دسترس نیست.")
+                    toast(LanguageSettings.localizedString(this, R.string.sms_role_unavailable))
                     return
                 }
                 roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
@@ -342,7 +351,7 @@ class MainActivity : ComponentActivity() {
             }
             roleLauncher.launch(request)
         } catch (_: Exception) {
-            toast("بازکردن درخواست برنامهٔ پیش‌فرض پیامک ممکن نشد.")
+            toast(LanguageSettings.localizedString(this, R.string.default_request_failed))
         }
     }
 
@@ -368,7 +377,7 @@ class MainActivity : ComponentActivity() {
     private fun sendMessage(addresses: List<String>, body: String, subscriptionId: Int?) {
         val recipients = addresses.map(String::trim).filter(String::isNotBlank).distinctBy(::conversationKey)
         if (recipients.isEmpty()) {
-            toast("حداقل یک گیرنده انتخاب کنید.")
+            toast(LanguageSettings.localizedString(this, R.string.pick_at_least_one_recipient))
             return
         }
         val sms = OutgoingSms(recipients, body, subscriptionId)
@@ -381,7 +390,7 @@ class MainActivity : ComponentActivity() {
             }
         ) {
             pendingSms = sms
-            toast("برای ارسال پیامک، اجازهٔ پیامک و وضعیت تلفن را تأیید کنید.")
+            toast(LanguageSettings.localizedString(this, R.string.confirm_send_permissions))
             val missingPermissions = requiredPermissions.filter {
                 ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
             }
@@ -397,7 +406,7 @@ class MainActivity : ComponentActivity() {
             Drafts.onSent(this, sms.addresses, sms.body)
             refreshToken++
         } catch (error: Exception) {
-            toast(error.message ?: "ارسال پیامک ممکن نشد.")
+            toast(error.message ?: LanguageSettings.localizedString(this, R.string.sending_failed))
         }
     }
 
@@ -451,7 +460,10 @@ private fun SmsApp(
     onRefresh: () -> Unit,
 ) {
     MaterialTheme(colorScheme = AppColors) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        val language = LanguageSettings.code
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLayoutDirection provides if (language == LanguageSettings.English) LayoutDirection.Ltr else LayoutDirection.Rtl,
+        ) {
             val context = LocalContext.current
             val keyboardController = LocalSoftwareKeyboardController.current
             var selectedAddress by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
@@ -636,7 +648,7 @@ private fun SmsApp(
                 storeArchived(setOf(address), archived)
                 Toast.makeText(
                     context,
-                    if (archived) "گفتگو بایگانی شد." else "گفتگو از بایگانی خارج شد.",
+                    if (archived) context.getString(R.string.conversation_archived) else context.getString(R.string.conversation_unarchived),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -651,12 +663,12 @@ private fun SmsApp(
                         }
                         if (isOpen(addresses)) closeThread()
                         TrashCleanupScheduler.schedule(context)
-                        deleteToast = Toast.makeText(context, "${addresses.size} گفتگو به سطل بازیافت منتقل شد؛ تا ۳۰ روز قابل بازیابی است.", Toast.LENGTH_LONG)
+                        deleteToast = Toast.makeText(context, context.getString(R.string.moved_to_trash_count, addresses.size), Toast.LENGTH_LONG)
                             .also(Toast::show)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        Toast.makeText(context, "حذف گفتگو ناموفق بود.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.deleting_conversation_failed), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -666,7 +678,7 @@ private fun SmsApp(
                 undoableDelete = emptySet()
                 TrashCleanupScheduler.schedule(context)
                 deleteToast?.cancel()
-                Toast.makeText(context, "حذف لغو شد.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.delete_undone), Toast.LENGTH_SHORT).show()
                 requestRefresh()
             }
 
@@ -683,7 +695,7 @@ private fun SmsApp(
                 if (spam) addresses.forEach { MessageNotifications.cancel(context, it) }
                 Toast.makeText(
                     context,
-                    if (spam) "${addresses.size} گفتگو به اسپم منتقل شد." else "${addresses.size} گفتگو از اسپم خارج شد.",
+                    if (spam) context.getString(R.string.moved_to_spam_count, addresses.size) else context.getString(R.string.removed_from_spam_count, addresses.size),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -697,7 +709,7 @@ private fun SmsApp(
                 }
                 if (isOpen(addresses)) isThreadInTrash = false
                 TrashCleanupScheduler.schedule(context)
-                Toast.makeText(context, "${addresses.size} گفتگو به بخش اصلی بازگردانده شد.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.restored_to_main_count, addresses.size), Toast.LENGTH_SHORT).show()
                 forgetDelete(addresses)
                 removeFromList(addresses)
             }
@@ -708,7 +720,7 @@ private fun SmsApp(
                 storeArchived(addresses, archived)
                 Toast.makeText(
                     context,
-                    if (archived) "${addresses.size} گفتگو بایگانی شد." else "${addresses.size} گفتگو از بایگانی خارج شد.",
+                    if (archived) context.getString(R.string.archived_count, addresses.size) else context.getString(R.string.unarchived_count, addresses.size),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -727,14 +739,14 @@ private fun SmsApp(
                         TrashCleanupScheduler.schedule(context)
                         Toast.makeText(
                             context,
-                            if (count > 0) "${addresses.size} گفتگو برای همیشه حذف شد." else "گفتگویی برای حذف پیدا نشد.",
+                            if (count > 0) context.getString(R.string.deleted_forever_count, addresses.size) else context.getString(R.string.nothing_to_delete),
                             Toast.LENGTH_SHORT,
                         ).show()
                         requestRefresh()
                     } catch (_: SecurityException) {
-                        Toast.makeText(context, "برای حذف پیامک‌ها، برنامه باید پیامک پیش‌فرض باشد.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, context.getString(R.string.must_be_default_to_delete_all), Toast.LENGTH_LONG).show()
                     } catch (_: Exception) {
-                        Toast.makeText(context, "حذف گفتگو ناموفق بود.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.deleting_conversation_failed), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -761,7 +773,7 @@ private fun SmsApp(
                 if (count > 0) {
                     Toast.makeText(
                         context,
-                        if (groupName != null) "$count گفتگو به گروه «$groupName» اضافه شد." else "$count گفتگو از گروه خارج شد.",
+                        if (groupName != null) context.getString(R.string.added_to_group_count, count, groupName) else context.getString(R.string.removed_from_group_count, count),
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -798,11 +810,11 @@ private fun SmsApp(
                 if (text.isBlank()) return
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
                 if (clipboard == null) {
-                    Toast.makeText(context, "دسترسی به کلیپ‌بورد ممکن نشد.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.clipboard_failed), Toast.LENGTH_SHORT).show()
                     return
                 }
-                clipboard.setPrimaryClip(ClipData.newPlainText("پیامک‌ها", text))
-                Toast.makeText(context, "${selectedMessageIds.size} پیام کپی شد.", Toast.LENGTH_SHORT).show()
+                clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.messages_word), text))
+                Toast.makeText(context, context.getString(R.string.copied_messages_count, selectedMessageIds.size), Toast.LENGTH_SHORT).show()
                 selectedMessageIds = emptySet()
             }
 
@@ -816,15 +828,15 @@ private fun SmsApp(
                         }
                         if (deletedCount > 0) {
                             selectedMessageIds = emptySet()
-                            Toast.makeText(context, "$deletedCount پیام حذف شد.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.deleted_messages_count, deletedCount), Toast.LENGTH_SHORT).show()
                             requestRefresh()
                         } else {
-                            Toast.makeText(context, "پیام‌های انتخاب‌شده حذف نشدند.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.selected_messages_not_deleted), Toast.LENGTH_SHORT).show()
                         }
                     } catch (_: SecurityException) {
-                        Toast.makeText(context, "برای حذف پیامک، برنامه باید پیامک پیش‌فرض باشد.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, context.getString(R.string.must_be_default_to_delete), Toast.LENGTH_LONG).show()
                     } catch (_: Exception) {
-                        Toast.makeText(context, "حذف پیامک‌ها ناموفق بود.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.deleting_messages_failed), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -832,12 +844,12 @@ private fun SmsApp(
             fun addRecipientPhoneNumber(rawNumber: String) {
                 val number = normalizePhoneNumber(rawNumber)
                 if (number == null) {
-                    Toast.makeText(context, "شمارهٔ تلفن معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.enter_valid_phone), Toast.LENGTH_SHORT).show()
                     return
                 }
                 val key = conversationKey(number)
                 if (selectedRecipients.none { conversationKey(it.number) == key }) {
-                    selectedRecipients = selectedRecipients + recipient(name = number, number = number)
+                    selectedRecipients = selectedRecipients + recipient(name = number, number = number, phoneType = context.getString(R.string.number_word))
                 }
                 showAddRecipientNumberDialog = false
             }
@@ -899,11 +911,11 @@ private fun SmsApp(
                 updateMessage = null
                 try {
                     availableUpdate = withContext(Dispatchers.IO) {
-                        UpdateManager.findUpdate(BuildConfig.VERSION_NAME)
+                        UpdateManager.findUpdate(context, BuildConfig.VERSION_NAME)
                     }
-                    updateMessage = if (availableUpdate == null) "برنامه به‌روز است." else null
+                    updateMessage = if (availableUpdate == null) context.getString(R.string.app_up_to_date) else null
                 } catch (_: Exception) {
-                    updateMessage = "بررسی نسخهٔ جدید ممکن نشد؛ اتصال اینترنت را بررسی کنید."
+                    updateMessage = context.getString(R.string.update_check_failed)
                 } finally {
                     isCheckingUpdate = false
                 }
@@ -913,7 +925,7 @@ private fun SmsApp(
                 scope.launch {
                     isDownloadingUpdate = true
                     downloadProgress = 0
-                    updateMessage = "در حال دریافت نسخهٔ ${update.versionName}…"
+                    updateMessage = context.getString(R.string.downloading_version, update.versionName)
                     try {
                         val apk = withContext(Dispatchers.IO) {
                             UpdateManager.download(context, update) { downloadedBytes, totalBytes ->
@@ -928,10 +940,10 @@ private fun SmsApp(
                                 UpdateManager.validateUpdate(context, file, update)
                             }
                         }
-                        updateMessage = "فایل آماده است؛ تأیید نصب را در پنجرهٔ Android انجام دهید."
+                        updateMessage = context.getString(R.string.file_ready_install)
                         onInstallDownloadedUpdate(apk)
                     } catch (error: Exception) {
-                        updateMessage = error.message ?: "دریافت یا بررسی به‌روزرسانی ناموفق بود."
+                        updateMessage = error.message ?: context.getString(R.string.update_failed)
                     } finally {
                         isDownloadingUpdate = false
                     }
@@ -976,9 +988,9 @@ private fun SmsApp(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: SecurityException) {
-                        loadError = "دسترسی پیامک‌ها داده نشده است. مجوزها را از تنظیمات برنامه بررسی کنید."
+                        loadError = context.getString(R.string.sms_access_not_granted)
                     } catch (_: Exception) {
-                        loadError = "خواندن پیام‌ها با خطا روبه‌رو شد. دوباره تلاش کنید."
+                        loadError = context.getString(R.string.reading_messages_failed)
                     } finally {
                         isRefreshing = false
                     }
@@ -1041,8 +1053,8 @@ private fun SmsApp(
                             title = when {
                                 openAddress != null -> threadContactName ?: remember(openAddress) { formatPhoneNumber(context, openAddress) }
                                 recipient != null -> recipient.name
-                                selectedRecipients.isNotEmpty() -> "${selectedRecipients.size} گیرنده"
-                                else -> "پیام جدید"
+                                selectedRecipients.isNotEmpty() -> stringResource(R.string.recipients_count, selectedRecipients.size)
+                                else -> stringResource(R.string.new_message)
                             },
                             subtitle = recipient?.number?.takeIf { openAddress == null && it != recipient.name },
                             initials = avatarInitials(if (openAddress != null) threadContactName else recipient?.name),
@@ -1080,16 +1092,17 @@ private fun SmsApp(
                                         decorationBox = { innerTextField ->
                                             Box {
                                                 if (recipientSearch.isBlank()) {
-                                                    Text("نام یا شماره", color = Color.White.copy(alpha = 0.65f))
+                                                    Text(stringResource(R.string.name_or_number), color = Color.White.copy(alpha = 0.65f))
                                                 }
                                                 innerTextField()
                                             }
                                         },
                                     )
                                     Box {
+                                        val addContactOrNumberDesc = stringResource(R.string.add_contact_or_number)
                                         IconButton(
                                             onClick = { showRecipientActionsMenu = true },
-                                            modifier = Modifier.semantics { contentDescription = "افزودن مخاطب یا شماره" },
+                                            modifier = Modifier.semantics { contentDescription = addContactOrNumberDesc },
                                         ) {
                                             RecipientAddGlyph()
                                         }
@@ -1098,7 +1111,7 @@ private fun SmsApp(
                                             onDismissRequest = { showRecipientActionsMenu = false },
                                         ) {
                                             DropdownMenuItem(
-                                                text = { Text("افزودن شمارهٔ جدید") },
+                                                text = { Text(stringResource(R.string.add_new_number)) },
                                                 onClick = {
                                                     showRecipientActionsMenu = false
                                                     addRecipientNumber = recipientSearch.trim()
@@ -1106,7 +1119,7 @@ private fun SmsApp(
                                                 },
                                             )
                                             DropdownMenuItem(
-                                                text = { Text("ایجاد مخاطب جدید") },
+                                                text = { Text(stringResource(R.string.create_new_contact)) },
                                                 onClick = {
                                                     showRecipientActionsMenu = false
                                                     val intent = Intent(Intent.ACTION_INSERT).apply {
@@ -1118,7 +1131,7 @@ private fun SmsApp(
                                                     try {
                                                         context.startActivity(intent)
                                                     } catch (_: Exception) {
-                                                        Toast.makeText(context, "برنامهٔ مخاطبان در دسترس نیست.", Toast.LENGTH_SHORT).show()
+                                                        Toast.makeText(context, context.getString(R.string.contacts_app_unavailable), Toast.LENGTH_SHORT).show()
                                                     }
                                                 },
                                             )
@@ -1126,24 +1139,24 @@ private fun SmsApp(
                                     }
                                 }
                                 selectedMessageIds.isNotEmpty() -> Text(
-                                    "${selectedMessageIds.size} پیام انتخاب شد",
+                                    stringResource(R.string.messages_selected_count, selectedMessageIds.size),
                                     fontWeight = FontWeight.SemiBold,
                                     style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
                                 isSelectingConversations -> Text(
-                                    "${selectedConversationKeys.size} گفتگو",
+                                    stringResource(R.string.conversations_selected_count, selectedConversationKeys.size),
                                     fontWeight = FontWeight.SemiBold,
                                     style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                 )
-                                showSpam && selectedAddress == null -> Text("اسپم", fontWeight = FontWeight.Bold)
-                                showTrash && selectedAddress == null -> Text("سطل بازیافت", fontWeight = FontWeight.Bold)
-                                showSettings -> Text("تنظیمات")
+                                showSpam && selectedAddress == null -> Text(stringResource(R.string.spam), fontWeight = FontWeight.Bold)
+                                showTrash && selectedAddress == null -> Text(stringResource(R.string.trash), fontWeight = FontWeight.Bold)
+                                showSettings -> Text(stringResource(R.string.settings))
                                 else -> Text(
-                                    // The archive's tab shows no name; the inbox carries the app's own name, in Vazir.
-                                    if (selectedTab == InboxTab.Archive) "بایگانی" else "پیامک",
+                                    // No app name on the bar; the archive's tab still says its name.
+                                    if (selectedTab == InboxTab.Archive) stringResource(R.string.archive) else "",
                                     fontSize = 28.sp,
                                     fontWeight = FontWeight.Normal,
-                                    fontFamily = if (selectedTab == InboxTab.Archive) null else AppNameFont,
+                                    fontFamily = null,
                                 )
                             }
                         },
@@ -1152,27 +1165,27 @@ private fun SmsApp(
                                 Spacer(Modifier.width(1.dp))
                             } else if (isSelectingConversations) {
                                 IconButton(onClick = ::clearConversationSelection) {
-                                    Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب گفتگوها")
+                                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel_conversation_selection))
                                 }
                             } else if (selectedMessageIds.isNotEmpty()) {
                                 IconButton(onClick = { selectedMessageIds = emptySet() }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب پیام‌ها")
+                                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel_message_selection))
                                 }
                             } else if (showSettings || showTrash || showSpam) {
                                 IconButton(onClick = ::handleAppBack) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                                 }
                             }
                         },
                         actions = {
                             if (showRecipientPicker) {
                                 IconButton(onClick = ::closeRecipientPicker) {
-                                    Icon(Icons.Filled.Close, contentDescription = "بستن انتخاب گیرندگان")
+                                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close_recipient_selection))
                                 }
                             } else if (isSelectingConversations) {
                                 val canAct = selectedConversationKeys.isNotEmpty()
                                 if (showSpam) {
-                                    TopBarButton("خارج از اسپم", enabled = canAct) {
+                                    TopBarButton(stringResource(R.string.out_of_spam), enabled = canAct) {
                                         markConversationsSpam(selectedConversationKeys, spam = false)
                                         clearConversationSelection()
                                     }
@@ -1186,7 +1199,7 @@ private fun SmsApp(
                                         TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
                                     }
                                 } else if (showTrash) {
-                                    TopBarButton("بازیابی", enabled = canAct) {
+                                    TopBarButton(stringResource(R.string.restore_action), enabled = canAct) {
                                         restoreConversationsToMain(selectedConversationKeys)
                                         clearConversationSelection()
                                     }
@@ -1206,13 +1219,13 @@ private fun SmsApp(
                                     } else {
                                         selectedTab == InboxTab.Archive
                                     }
-                                    TopBarButton("رنگ نوار", enabled = canAct && selectionTabs.isNotEmpty()) { showSelectionColourDialog = true }
-                                    TopBarButton("انتقال به گروه", enabled = canAct) { pendingGroupAssignments = selectedConversationKeys }
-                                    TopBarButton(if (areArchived) "بازگردانی" else "بایگانی", enabled = canAct) {
+                                    TopBarButton(stringResource(R.string.bar_color), enabled = canAct && selectionTabs.isNotEmpty()) { showSelectionColourDialog = true }
+                                    TopBarButton(stringResource(R.string.move_to_group), enabled = canAct) { pendingGroupAssignments = selectedConversationKeys }
+                                    TopBarButton(if (areArchived) stringResource(R.string.unarchive_action) else stringResource(R.string.archive), enabled = canAct) {
                                         archiveConversations(selectedConversationKeys, archived = !areArchived)
                                         clearConversationSelection()
                                     }
-                                    TopBarButton("اسپم", enabled = canAct) {
+                                    TopBarButton(stringResource(R.string.spam), enabled = canAct) {
                                         markConversationsSpam(selectedConversationKeys, spam = true)
                                         clearConversationSelection()
                                     }
@@ -1227,25 +1240,27 @@ private fun SmsApp(
                                     }
                                 }
                             } else if (selectedMessageIds.isNotEmpty()) {
-                                TopBarButton("کپی", onClick = ::copySelectedMessages)
+                                IconButton(onClick = ::copySelectedMessages) {
+                                    Icon(AppIcons.Copy, contentDescription = stringResource(R.string.copy))
+                                }
                                 IconButton(onClick = { showDeleteSelectionDialog = true }) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "حذف پیام‌های انتخاب‌شده")
+                                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete_selected_messages))
                                 }
                             } else if (!showSettings) {
                                 if (undoableDelete.isNotEmpty()) UndoDeleteButton(::undoDelete)
                                 IconButton(onClick = ::toggleSearch) {
-                                    Icon(Icons.Filled.Search, contentDescription = "جست‌وجو")
+                                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
                                 }
                                 Box {
                                     IconButton(onClick = { showInboxMenu = true }) {
-                                        Icon(Icons.Filled.MoreVert, contentDescription = "گزینه‌های بیشتر")
+                                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_options))
                                     }
                                     DropdownMenu(
                                         expanded = showInboxMenu,
                                         onDismissRequest = { showInboxMenu = false },
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text(if (showTrash) "بازگشت به صندوق پیام‌ها" else "سطل بازیافت") },
+                                            text = { Text(if (showTrash) stringResource(R.string.back_to_inbox) else stringResource(R.string.trash)) },
                                             onClick = {
                                                 showInboxMenu = false
                                                 closeSearch()
@@ -1255,7 +1270,7 @@ private fun SmsApp(
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text(if (showSpam) "بازگشت به صندوق پیام‌ها" else "اسپم") },
+                                            text = { Text(if (showSpam) stringResource(R.string.back_to_inbox) else stringResource(R.string.spam)) },
                                             onClick = {
                                                 showInboxMenu = false
                                                 closeSearch()
@@ -1265,7 +1280,7 @@ private fun SmsApp(
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("تنظیمات") },
+                                            text = { Text(stringResource(R.string.settings)) },
                                             onClick = {
                                                 showInboxMenu = false
                                                 closeSearch()
@@ -1338,7 +1353,7 @@ private fun SmsApp(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color.White,
                         ) {
-                            Icon(Icons.Filled.Edit, contentDescription = "پیام جدید")
+                            Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.new_message))
                         }
                     }
                 },
@@ -1543,7 +1558,7 @@ private fun SmsApp(
                         ContactPreferences.setMuted(context, detailsAddress, isThreadMuted)
                         Toast.makeText(
                             context,
-                            if (isThreadMuted) "اعلان‌های این گفتگو خاموش شد." else "اعلان‌های این گفتگو روشن شد.",
+                            if (isThreadMuted) context.getString(R.string.notifications_muted) else context.getString(R.string.notifications_on),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -1551,7 +1566,7 @@ private fun SmsApp(
                         SmsRepository.setConversationPinned(context, detailsAddress, !flags.isPinned)
                         Toast.makeText(
                             context,
-                            if (flags.isPinned) "سنجاق گفتگو برداشته شد." else "گفتگو سنجاق شد.",
+                            if (flags.isPinned) context.getString(R.string.conversation_unpinned) else context.getString(R.string.conversation_pinned),
                             Toast.LENGTH_SHORT,
                         ).show()
                         requestRefresh()
@@ -1593,38 +1608,38 @@ private fun SmsApp(
             if (showAddRecipientNumberDialog) {
                 AlertDialog(
                     onDismissRequest = { showAddRecipientNumberDialog = false },
-                    title = { Text("افزودن شمارهٔ گیرنده") },
+                    title = { Text(stringResource(R.string.add_recipient_number_title)) },
                     text = {
                         OutlinedTextField(
                             value = addRecipientNumber,
                             onValueChange = { addRecipientNumber = it },
-                            label = { Text("شمارهٔ تلفن") },
+                            label = { Text(stringResource(R.string.phone_number)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             singleLine = true,
                         )
                     },
                     confirmButton = {
-                        TextButton(onClick = { addRecipientPhoneNumber(addRecipientNumber) }) { Text("افزودن") }
+                        TextButton(onClick = { addRecipientPhoneNumber(addRecipientNumber) }) { Text(stringResource(R.string.add)) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showAddRecipientNumberDialog = false }) { Text("لغو") }
+                        TextButton(onClick = { showAddRecipientNumberDialog = false }) { Text(stringResource(R.string.cancel)) }
                     },
                 )
             }
             if (showDeleteSelectionDialog) {
                 AlertDialog(
                     onDismissRequest = { showDeleteSelectionDialog = false },
-                    title = { Text("حذف پیام‌های انتخاب‌شده؟") },
-                    text = { Text("${selectedMessageIds.size} پیامک برای همیشه از صندوق دستگاه حذف می‌شود.") },
+                    title = { Text(stringResource(R.string.delete_selected_messages_q)) },
+                    text = { Text(stringResource(R.string.delete_messages_forever_body, selectedMessageIds.size)) },
                     confirmButton = {
                         TextButton(onClick = {
                             showDeleteSelectionDialog = false
                             deleteSelectedMessages()
-                        }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                        }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showDeleteSelectionDialog = false }) { Text("لغو") }
+                        TextButton(onClick = { showDeleteSelectionDialog = false }) { Text(stringResource(R.string.cancel)) }
                     },
                 )
             }
@@ -1651,28 +1666,28 @@ private fun SmsApp(
                         showConversationDeleteDialog = false
                         pendingConversationAddresses = emptySet()
                     },
-                    title = { Text("انتقال ${pendingConversationAddresses.size} گفتگو به سطل بازیافت؟") },
-                    text = { Text("گفتگوها تا ۳۰ روز در سطل بازیافت می‌مانند و می‌توانید آن‌ها را بازیابی کنید.") },
+                    title = { Text(stringResource(R.string.move_to_trash_question, pendingConversationAddresses.size)) },
+                    text = { Text(stringResource(R.string.trash_retention_body)) },
                     confirmButton = {
                         TextButton(onClick = {
                             showConversationDeleteDialog = false
                             moveConversationsToTrash(pendingConversationAddresses)
                             pendingConversationAddresses = emptySet()
                             clearConversationSelection()
-                        }) { Text("انتقال به سطل بازیافت", color = MaterialTheme.colorScheme.error) }
+                        }) { Text(stringResource(R.string.move_to_trash), color = MaterialTheme.colorScheme.error) }
                     },
                     dismissButton = {
                         TextButton(onClick = {
                             showConversationDeleteDialog = false
                             pendingConversationAddresses = emptySet()
-                        }) { Text("لغو") }
+                        }) { Text(stringResource(R.string.cancel)) }
                     },
                 )
             }
             if (isNamingNewGroup) {
                 GroupNameDialog(
-                    title = "گروه جدید",
-                    confirmLabel = "ایجاد",
+                    title = stringResource(R.string.new_group),
+                    confirmLabel = stringResource(R.string.create),
                     onConfirm = ::createGroup,
                     onDismiss = {
                         isNamingNewGroup = false
@@ -1694,21 +1709,21 @@ private fun SmsApp(
                         showPermanentDeleteDialog = false
                         pendingConversationAddresses = emptySet()
                     },
-                    title = { Text("حذف دائمی ${pendingConversationAddresses.size} گفتگو؟") },
-                    text = { Text(if (showSpam) "پیامک‌های اسپم برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند." else "فقط پیامک‌هایی که در سطل بازیافت هستند برای همیشه از دستگاه حذف می‌شوند و قابل بازیابی نیستند.") },
+                    title = { Text(stringResource(R.string.permanent_delete_question, pendingConversationAddresses.size)) },
+                    text = { Text(if (showSpam) stringResource(R.string.permanent_delete_spam_body) else stringResource(R.string.permanent_delete_trash_body)) },
                     confirmButton = {
                         TextButton(onClick = {
                             showPermanentDeleteDialog = false
                             permanentlyDeleteConversations(pendingConversationAddresses)
                             pendingConversationAddresses = emptySet()
                             clearConversationSelection()
-                        }) { Text("حذف دائمی", color = MaterialTheme.colorScheme.error) }
+                        }) { Text(stringResource(R.string.delete_forever), color = MaterialTheme.colorScheme.error) }
                     },
                     dismissButton = {
                         TextButton(onClick = {
                             showPermanentDeleteDialog = false
                             pendingConversationAddresses = emptySet()
-                        }) { Text("لغو") }
+                        }) { Text(stringResource(R.string.cancel)) }
                     },
                 )
             }
@@ -1822,7 +1837,7 @@ private fun TopBarButton(text: String, enabled: Boolean = true, onClick: () -> U
 @Composable
 private fun UndoDeleteButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
-        Icon(AppIcons.Undo, contentDescription = "لغو حذف گفتگو", tint = LocalContentColor.current)
+        Icon(AppIcons.Undo, contentDescription = stringResource(R.string.undo_conversation_delete), tint = LocalContentColor.current)
     }
 }
 
@@ -1925,7 +1940,7 @@ private fun InboxScreen(
                     Modifier.fillMaxSize().background(Color.Black),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("عبارت موردنظر را برای جست‌وجو وارد کنید.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.enter_search_query), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 PullToRefreshBox(
@@ -1982,12 +1997,12 @@ private fun InboxScreen(
                         shape = RoundedCornerShape(20.dp),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("نسخهٔ ${availableUpdate.versionName} در دسترس است", fontWeight = FontWeight.Bold)
-                            Text("برای نصب، پس از دریافت فایل باید درخواست نصب Android را تأیید کنید.", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.update_available_title, availableUpdate.versionName), fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.confirm_install_request), style = MaterialTheme.typography.bodySmall)
                             if (isDownloadingUpdate) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        downloadProgress?.let { "در حال دریافت: $it٪" } ?: "در حال دریافت فایل…",
+                                        downloadProgress?.let { context.getString(R.string.downloading_percent, it) } ?: stringResource(R.string.downloading_file),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -2005,7 +2020,7 @@ private fun InboxScreen(
                                 onClick = { onInstallUpdate(availableUpdate) },
                                 enabled = !isDownloadingUpdate,
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text(if (isDownloadingUpdate) "در حال دریافت…" else "دانلود و نصب") }
+                            ) { Text(if (isDownloadingUpdate) stringResource(R.string.downloading) else stringResource(R.string.download_and_install)) }
                         }
                     }
                 }
@@ -2019,13 +2034,13 @@ private fun InboxScreen(
                         shape = RoundedCornerShape(24.dp),
                     ) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("پیامک‌ها، ساده و یک‌جا", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(
-                                "برای مشاهده و مدیریت پیام‌ها، این برنامه باید برنامهٔ پیامک پیش‌فرض دستگاه باشد. هر زمان خواستید می‌توانید این انتخاب را در تنظیمات عوض کنید.",
+                                stringResource(R.string.default_app_rationale),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Button(onClick = onRequestDefault, modifier = Modifier.fillMaxWidth()) {
-                                Text("انتخاب به‌عنوان برنامهٔ پیش‌فرض")
+                                Text(stringResource(R.string.set_as_default))
                             }
                         }
                     }
@@ -2042,8 +2057,8 @@ private fun InboxScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("برای نمایش نام مخاطبان، دسترسی مخاطبین را فعال کنید.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = onRequestContactsPermission) { Text("اجازه") }
+                                Text(stringResource(R.string.contacts_permission_for_names), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = onRequestContactsPermission) { Text(stringResource(R.string.allow)) }
                             }
                         }
                     }
@@ -2058,32 +2073,32 @@ private fun InboxScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text("در حال جست‌وجو در متن پیام‌ها…", color = MaterialTheme.colorScheme.onBackground)
+                        Text(stringResource(R.string.searching_message_text), color = MaterialTheme.colorScheme.onBackground)
                     }
                 }
                 filteredConversations.isEmpty() && searchQuery.isNotBlank() && messageSearchError ->
                     item(key = "search-error") {
-                        EmptyMessage("دسترسی به پیامک‌ها برای جست‌وجو ممکن نشد؛ برنامهٔ پیش‌فرض و مجوز خواندن پیامک‌ها را بررسی کنید.")
+                        EmptyMessage(stringResource(R.string.search_access_failed))
                     }
                 filteredConversations.isEmpty() && searchQuery.isNotBlank() -> item(key = "no-search-results") {
-                    EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
+                    EmptyMessage(stringResource(R.string.nothing_found_for_query))
                 }
                 filteredConversations.isEmpty() -> item(key = "no-conversations") {
                     val unreadOnly = !showTrash && groups.isUnreadOnly(tab)
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyMessage(
                             when {
-                                showSpam -> "پیام اسپمی ندارید."
-                                showTrash -> "سطل بازیافت خالی است."
-                                unreadOnly -> "پیام خوانده‌نشده‌ای نیست."
-                                tab == InboxTab.Archive -> "گفتگوی بایگانی‌شده‌ای ندارید."
-                                tab is InboxTab.Group -> "هنوز گفتگویی در این گروه نیست."
-                                tab == InboxTab.Main -> "گفتگویی بدون گروه ندارید."
-                                else -> "هنوز گفتگویی ندارید. برای شروع، روی دکمهٔ پیام جدید بزنید."
+                                showSpam -> stringResource(R.string.no_spam_messages)
+                                showTrash -> stringResource(R.string.trash_empty)
+                                unreadOnly -> stringResource(R.string.no_unread_message)
+                                tab == InboxTab.Archive -> stringResource(R.string.no_archived_conversations)
+                                tab is InboxTab.Group -> stringResource(R.string.no_conversations_in_group)
+                                tab == InboxTab.Main -> stringResource(R.string.no_ungrouped_conversations)
+                                else -> stringResource(R.string.no_conversations_yet)
                             },
                         )
                         if (!showTrash && tab is InboxTab.Group && !unreadOnly) {
-                            TextButton(onClick = { onAddToGroup(tab.name) }) { Text("افزودن گفتگو") }
+                            TextButton(onClick = { onAddToGroup(tab.name) }) { Text(stringResource(R.string.add_conversations)) }
                         }
                     }
                 }
@@ -2113,7 +2128,7 @@ private fun InboxScreen(
                                         }) {
                                             Icon(
                                                 AppIcons.Undo,
-                                                contentDescription = "بازگردانی به صندوق پیام‌ها",
+                                                contentDescription = stringResource(R.string.restore_to_inbox),
                                                 tint = Color.White,
                                             )
                                         }
@@ -2124,11 +2139,12 @@ private fun InboxScreen(
                                             swipedKey = null
                                             onArchiveConversation(address, true)
                                         }) {
+                                            val archiveConversationDesc = stringResource(R.string.archive_conversation)
                                             ArchiveGlyph(
                                                 tint = Color.White,
                                                 modifier = Modifier
                                                     .size(24.dp)
-                                                    .semantics { contentDescription = "بایگانی گفتگو" },
+                                                    .semantics { contentDescription = archiveConversationDesc },
                                             )
                                         }
                                     }
@@ -2140,7 +2156,7 @@ private fun InboxScreen(
                                             swipedKey = null
                                             context.dial(address)
                                         }) {
-                                            Icon(Icons.Filled.Call, contentDescription = "تماس", tint = Color.White)
+                                            Icon(Icons.Filled.Call, contentDescription = stringResource(R.string.call), tint = Color.White)
                                         }
                                     }
                                 } else {
@@ -2163,7 +2179,7 @@ private fun InboxScreen(
                                         }) {
                                             Icon(
                                                 AppIcons.Undo,
-                                                contentDescription = "بازگردانی به صندوق پیام‌ها",
+                                                contentDescription = stringResource(R.string.restore_to_inbox),
                                                 tint = Color.White,
                                             )
                                         }
@@ -2197,7 +2213,13 @@ private fun InboxScreen(
                                 isSelected = conversation.key in selectedConversationKeys,
                                 isSelecting = isSelectingConversations,
                                 sidePadding = sidePadding,
-                                note = if (showSearch && !showTrash) groups.placeOf(conversation) else null,
+                                note = if (showSearch && !showTrash) {
+                                    when (groups.placeOf(conversation)) {
+                                        "بایگانی" -> stringResource(R.string.archive)
+                                        "اسپم" -> stringResource(R.string.spam)
+                                        else -> groups.placeOf(conversation)
+                                    }
+                                } else null,
                                 onBeginSelection = { onBeginSelection(address) },
                                 onArchive = { onArchiveConversation(address, !conversation.isArchived) },
                                 onAssignGroup = { onAssignGroup(address) },
@@ -2251,26 +2273,29 @@ private fun SettingsScreen(
     var choosingIconSize by remember { mutableStateOf(false) }
     var choosingSpacing by remember { mutableStateOf(false) }
     var choosingDateSize by remember { mutableStateOf(false) }
+    var choosingLanguage by remember { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<String?>(null) }
     val status = when {
-        isCheckingUpdate -> "در حال بررسی نسخه‌های جدید…"
-        availableUpdate != null -> "نسخهٔ ${availableUpdate.versionName} برای نصب موجود است."
+        isCheckingUpdate -> stringResource(R.string.checking_new_versions)
+        availableUpdate != null -> stringResource(R.string.update_available_body, availableUpdate.versionName)
         !updateMessage.isNullOrBlank() -> updateMessage
-        else -> "وضعیت هنوز بررسی نشده است."
+        else -> stringResource(R.string.update_status_unchecked)
     }
 
     // A plain preference list: a small grey heading per subject, full-width
     // rows under it, a hairline between rows — no cards, no paragraphs.
     Column(modifier.padding(horizontal = 20.dp, vertical = 4.dp).verticalScroll(rememberScrollState())) {
-        SectionHeader("کشیدن ردیف گفتگو")
-        SettingRow("کشیدن به راست", swipeRightAction.label) { choosingSide = true }
+        SettingRow(stringResource(R.string.language), stringResource(if (LanguageSettings.isEnglish) R.string.language_en else R.string.language_fa)) { choosingLanguage = true }
+
+        SectionHeader(stringResource(R.string.conversation_swipe))
+        SettingRow(stringResource(R.string.swipe_right), localizedSwipeActionLabel(swipeRightAction)) { choosingSide = true }
         SettingDivider()
-        SettingRow("کشیدن به چپ", swipeLeftAction.label) { choosingSide = false }
+        SettingRow(stringResource(R.string.swipe_left), localizedSwipeActionLabel(swipeLeftAction)) { choosingSide = false }
 
-        SectionHeader("نمایش تاریخ")
-        SettingRow("تقویم", dateCalendar.label) { choosingCalendar = true }
+        SectionHeader(stringResource(R.string.show_dates))
+        SettingRow(stringResource(R.string.calendar), localizedCalendarLabel(dateCalendar)) { choosingCalendar = true }
 
-        SectionHeader("دسته‌ها")
+        SectionHeader(stringResource(R.string.categories))
         InboxTab.defaultCategories.forEach { tab ->
             CategorySettingRow(tab, groups, visible = groups.isVisible(tab)) { onTabVisibilityChange(tab, it) }
         }
@@ -2280,18 +2305,18 @@ private fun SettingsScreen(
                 onTabVisibilityChange(tab, it)
             }
         }
-        SettingRow("اندازهٔ آیکن‌ها", TabIconSize.labelOf(TabIconSize.size.value)) { choosingIconSize = true }
+        SettingRow(stringResource(R.string.icon_size), localizedSizeLabel(TabIconSize.size.value)) { choosingIconSize = true }
 
-        SectionHeader("فهرست پیام‌ها")
-        SettingRow("فاصلهٔ بین پیام‌ها", MessageListSettings.spacingLabelOf(MessageListSettings.spacing.value)) { choosingSpacing = true }
+        SectionHeader(stringResource(R.string.message_list))
+        SettingRow(stringResource(R.string.message_spacing), localizedSpacingLabel(MessageListSettings.spacing.value)) { choosingSpacing = true }
         SettingDivider()
-        SettingRow("اندازهٔ تاریخ پیام", MessageListSettings.dateSizeLabelOf(MessageListSettings.dateSize.value)) { choosingDateSize = true }
+        SettingRow(stringResource(R.string.message_date_size), localizedSizeLabel(MessageListSettings.dateSize.value)) { choosingDateSize = true }
 
-        SectionHeader("به‌روزرسانی")
-        SettingRow("نسخهٔ برنامه", currentVersion)
+        SectionHeader(stringResource(R.string.updates))
+        SettingRow(stringResource(R.string.app_version), currentVersion)
         SettingDivider()
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-            Text("وضعیت به‌روزرسانی", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.update_status), style = MaterialTheme.typography.bodyLarge)
             Text(
                 status,
                 style = MaterialTheme.typography.bodyMedium,
@@ -2304,7 +2329,7 @@ private fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        downloadProgress?.let { "در حال دریافت: $it٪" } ?: "در حال دریافت فایل…",
+                        downloadProgress?.let { context.getString(R.string.downloading_percent, it) } ?: stringResource(R.string.downloading_file),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -2321,8 +2346,8 @@ private fun SettingsScreen(
         }
         SettingDivider()
         SettingRow(
-            "بررسی دوباره",
-            if (isCheckingUpdate) "در حال بررسی…" else "",
+            stringResource(R.string.check_again),
+            if (isCheckingUpdate) stringResource(R.string.checking) else "",
         ) {
             if (!isCheckingUpdate) onCheckUpdates()
         }
@@ -2332,7 +2357,7 @@ private fun SettingsScreen(
         val current = if (right) swipeRightAction else swipeLeftAction
         AlertDialog(
             onDismissRequest = { choosingSide = null },
-            title = { Text(if (right) "کشیدن به راست" else "کشیدن به چپ") },
+            title = { Text(if (right) stringResource(R.string.swipe_right) else stringResource(R.string.swipe_left)) },
             text = {
                 Column {
                     SwipeAction.values().forEach { action ->
@@ -2347,14 +2372,51 @@ private fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = current == action, onClick = null)
-                            Text(action.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                            Text(localizedSwipeActionLabel(action), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
                         }
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { choosingSide = null }) { Text("لغو") }
+                TextButton(onClick = { choosingSide = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
+    if (choosingLanguage) {
+        AlertDialog(
+            onDismissRequest = { choosingLanguage = false },
+            title = { Text(stringResource(R.string.language)) },
+            text = {
+                Column {
+                    LanguageSettings.options.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.RadioButton) {
+                                    LanguageSettings.set(context, option)
+                                    choosingLanguage = false
+                                    // The activity's configuration carries the language into every
+                                    // window; a restart applies the new one everywhere at once.
+                                    context.findActivity()?.recreate()
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = LanguageSettings.code == option, onClick = null)
+                            Text(
+                                stringResource(if (option == LanguageSettings.English) R.string.language_en else R.string.language_fa),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 14.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { choosingLanguage = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -2362,7 +2424,7 @@ private fun SettingsScreen(
     if (choosingCalendar) {
         AlertDialog(
             onDismissRequest = { choosingCalendar = false },
-            title = { Text("تقویم") },
+            title = { Text(stringResource(R.string.calendar)) },
             text = {
                 Column {
                     DateCalendar.values().forEach { option ->
@@ -2377,14 +2439,14 @@ private fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = dateCalendar == option, onClick = null)
-                            Text(option.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                            Text(localizedCalendarLabel(option), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
                         }
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { choosingCalendar = false }) { Text("لغو") }
+                TextButton(onClick = { choosingCalendar = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -2392,7 +2454,7 @@ private fun SettingsScreen(
     if (choosingIconSize) {
         AlertDialog(
             onDismissRequest = { choosingIconSize = false },
-            title = { Text("اندازهٔ آیکن‌ها") },
+            title = { Text(stringResource(R.string.icon_size)) },
             text = {
                 Column {
                     TabIconSize.options.forEach { (optionDp, optionLabel) ->
@@ -2407,14 +2469,14 @@ private fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = TabIconSize.size.value == optionDp, onClick = null)
-                            Text("$optionLabel ($optionDp)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                            Text("${localizedSizeLabel(optionDp)} ($optionDp)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
                         }
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { choosingIconSize = false }) { Text("لغو") }
+                TextButton(onClick = { choosingIconSize = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -2422,7 +2484,7 @@ private fun SettingsScreen(
     if (choosingSpacing) {
         AlertDialog(
             onDismissRequest = { choosingSpacing = false },
-            title = { Text("فاصلهٔ بین پیام‌ها") },
+            title = { Text(stringResource(R.string.message_spacing)) },
             text = {
                 Column {
                     MessageListSettings.spacingOptions.forEach { (optionSpacing, optionLabel) ->
@@ -2437,14 +2499,14 @@ private fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = MessageListSettings.spacing.value == optionSpacing, onClick = null)
-                            Text("$optionLabel (${MessageListSettings.spacingText(optionSpacing)})", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                            Text("${localizedSpacingLabel(optionSpacing)} (${MessageListSettings.spacingText(optionSpacing)})", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
                         }
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { choosingSpacing = false }) { Text("لغو") }
+                TextButton(onClick = { choosingSpacing = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -2452,7 +2514,7 @@ private fun SettingsScreen(
     if (choosingDateSize) {
         AlertDialog(
             onDismissRequest = { choosingDateSize = false },
-            title = { Text("اندازهٔ تاریخ پیام") },
+            title = { Text(stringResource(R.string.message_date_size)) },
             text = {
                 Column {
                     MessageListSettings.dateSizeOptions.forEach { (optionDateSize, optionLabel) ->
@@ -2467,22 +2529,22 @@ private fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = MessageListSettings.dateSize.value == optionDateSize, onClick = null)
-                            Text("$optionLabel ($optionDateSize)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
+                            Text("${localizedSizeLabel(optionDateSize)} ($optionDateSize)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp))
                         }
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { choosingDateSize = false }) { Text("لغو") }
+                TextButton(onClick = { choosingDateSize = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
 
     renamingGroup?.let { name ->
         GroupNameDialog(
-            title = "تغییر نام گروه",
-            confirmLabel = "ذخیره",
+            title = stringResource(R.string.rename_group),
+            confirmLabel = stringResource(R.string.save),
             initialName = name,
             initialIconId = groups.icons[name] ?: DEFAULT_CATEGORY_ICON_ID,
             onConfirm = { newName, iconId ->
@@ -2495,6 +2557,43 @@ private fun SettingsScreen(
     }
 }
 
+/** The size words of the settings in the chosen language; the stores keep one set of words. */
+@Composable
+private fun localizedSizeLabel(value: Int): String = stringResource(
+    when (value) {
+        18, 10 -> R.string.size_small
+        26, 12 -> R.string.size_medium
+        34, 14 -> R.string.size_large
+        else -> R.string.size_xlarge
+    },
+)
+
+@Composable
+private fun localizedSpacingLabel(value: Float): String = stringResource(
+    when (value) {
+        12f -> R.string.spacing_low
+        22.5f -> R.string.size_medium
+        else -> R.string.spacing_high
+    },
+)
+
+@Composable
+private fun localizedSwipeActionLabel(action: SwipeAction): String = stringResource(
+    when (action) {
+        SwipeAction.Delete -> R.string.delete
+        SwipeAction.Archive -> R.string.swipe_archive
+        SwipeAction.Call -> R.string.call
+    },
+)
+
+@Composable
+private fun localizedCalendarLabel(calendar: DateCalendar): String = stringResource(
+    when (calendar) {
+        DateCalendar.Jalali -> R.string.calendar_jalali
+        DateCalendar.Gregorian -> R.string.calendar_gregorian
+    },
+)
+
 /** One category in the settings list: its picture, its name, and whether its tab is shown. One's own groups open their naming dialog. */
 @Composable
 private fun CategorySettingRow(
@@ -2504,6 +2603,8 @@ private fun CategorySettingRow(
     onClick: (() -> Unit)? = null,
     onVisibilityChange: (Boolean) -> Unit,
 ) {
+    val tabLabel = localizedTabLabel(tab)
+    val showTabDesc = stringResource(R.string.show_tab_action, tabLabel)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2514,14 +2615,14 @@ private fun CategorySettingRow(
     ) {
         tabGlyph(tab, groups, MaterialTheme.colorScheme.onSurface, Modifier.size(TabIconSize.dp))
         Text(
-            InboxTab.label(tab),
+            tabLabel,
             Modifier.padding(start = 12.dp).weight(1f),
             style = MaterialTheme.typography.bodyLarge,
         )
         Switch(
             checked = visible,
             onCheckedChange = onVisibilityChange,
-            modifier = Modifier.semantics { contentDescription = "${InboxTab.label(tab)} را نشان بده" },
+            modifier = Modifier.semantics { contentDescription = showTabDesc },
         )
     }
 }
@@ -2689,57 +2790,57 @@ private fun ConversationCard(
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
             if (isSpam) {
                 DropdownMenuItem(
-                    text = { Text("خارج‌کردن از اسپم") },
+                    text = { Text(stringResource(R.string.remove_from_spam)) },
                     leadingIcon = { SpamGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onSpam() },
                 )
                 DropdownMenuItem(
-                    text = { Text("حذف دائمی", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(stringResource(R.string.delete_forever), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onRequestPermanentDelete() },
                 )
             } else if (isTrash) {
                 DropdownMenuItem(
-                    text = { Text("بازیابی گفتگو") },
+                    text = { Text(stringResource(R.string.restore_conversation)) },
                     leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onRestore() },
                 )
                 DropdownMenuItem(
-                    text = { Text("حذف دائمی", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(stringResource(R.string.delete_forever), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onRequestPermanentDelete() },
                 )
             } else {
                 DropdownMenuItem(
-                    text = { Text(if (conversation.isPinned) "برداشتن سنجاق" else "سنجاق‌کردن گفتگو") },
+                    text = { Text(if (conversation.isPinned) stringResource(R.string.unpin) else stringResource(R.string.pin_conversation)) },
                     leadingIcon = { PinGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onTogglePin() },
                 )
                 DropdownMenuItem(
-                    text = { Text(if (conversation.isArchived) "خارج‌کردن از بایگانی" else "بایگانی گفتگو") },
+                    text = { Text(if (conversation.isArchived) stringResource(R.string.remove_from_archive) else stringResource(R.string.archive_conversation)) },
                     leadingIcon = { ArchiveGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onArchive() },
                 )
                 DropdownMenuItem(
-                    text = { Text("گروه گفتگو") },
+                    text = { Text(stringResource(R.string.conversation_group)) },
                     leadingIcon = {
                         Icon(AppIcons.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     },
                     onClick = { menuExpanded = false; onAssignGroup() },
                 )
                 DropdownMenuItem(
-                    text = { Text("اسپم") },
+                    text = { Text(stringResource(R.string.spam)) },
                     leadingIcon = { SpamGlyph(tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onSpam() },
                 )
                 DropdownMenuItem(
-                    text = { Text("انتقال به سطل بازیافت", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(stringResource(R.string.move_to_trash), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { TrashGlyph(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
                     onClick = { menuExpanded = false; onRequestDelete() },
                 )
             }
             DropdownMenuItem(
-                text = { Text("انتخاب گفتگو برای عملیات گروهی") },
+                text = { Text(stringResource(R.string.select_for_batch)) },
                 leadingIcon = { Text("✓", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp) },
                 onClick = { menuExpanded = false; onBeginSelection() },
             )
@@ -2798,7 +2899,7 @@ internal fun ConversationRow(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                val conversationTitle = conversation.displayName ?: conversation.address
+                val conversationTitle = if (conversation.address == UNKNOWN_SENDER) stringResource(R.string.unknown_number) else conversation.displayName ?: conversation.address
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (conversation.isPinned) {
                         PinGlyph(tint = Color.White, modifier = Modifier.size(16.dp))
@@ -2850,7 +2951,7 @@ internal fun ConversationRow(
                     Text(
                         buildAnnotatedString {
                             if (conversation.draft != null) {
-                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary)) { append("پیش‌نویس:") }
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary)) { append(stringResource(R.string.draft_prefix)) }
                                 // The label must not change the direction of a number that the text begins with.
                                 append(if (messagePreviewIsRtl) "\u200F " else "\u200E ")
                             }
@@ -3011,20 +3112,20 @@ internal data class RecipientContact(
 )
 
 /** A recipient that was not chosen from the contacts just now. */
-private fun recipient(name: String, number: String) = RecipientContact(
+private fun recipient(name: String, number: String, phoneType: String) = RecipientContact(
     rowId = "manual:$number",
     contactId = "",
     name = name,
     number = number,
-    phoneType = "شماره",
+    phoneType = phoneType,
     photoUri = null,
     isFavorite = false,
 )
 
 /** Keeps the recipients of a new message when Android starts the screen again, for example because the phone was turned. */
 private val RecipientsSaver = listSaver<List<RecipientContact>, String>(
-    save = { recipients -> recipients.flatMap { listOf(it.name, it.number) } },
-    restore = { saved -> saved.chunked(2).map { (name, number) -> recipient(name, number) } },
+    save = { recipients -> recipients.flatMap { listOf(it.name, it.number, it.phoneType) } },
+    restore = { saved -> saved.chunked(3).map { (name, number, phoneType) -> recipient(name, number, phoneType) } },
 )
 
 private data class RecipientContactGroup(
@@ -3223,15 +3324,15 @@ private fun RecipientPickerScreen(
                 when {
                     !hasContactsPermission -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("برای دیدن فهرست مخاطبان، اجازهٔ دسترسی لازم است.", color = Color.White)
-                            Button(onClick = onRequestContactsPermission) { Text("اجازهٔ دسترسی") }
+                            Text(stringResource(R.string.contacts_permission_needed_list), color = Color.White)
+                            Button(onClick = onRequestContactsPermission) { Text(stringResource(R.string.permission_access)) }
                         }
                     }
                     isLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         androidx.compose.material3.CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                     visibleContacts.isEmpty() -> RecipientPickerEmpty(
-                        if (selectedTab == 2) "مخاطب موردعلاقه‌ای پیدا نشد." else "مخاطبی با شمارهٔ تلفن پیدا نشد.",
+                        if (selectedTab == 2) stringResource(R.string.no_favorite_contact) else stringResource(R.string.no_contact_with_number),
                         Modifier.weight(1f).fillMaxWidth(),
                     )
                     else -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
@@ -3246,9 +3347,9 @@ private fun RecipientPickerScreen(
                 }
                 if (selectedRecipients.isNotEmpty()) {
                     PickedBar(
-                        title = "${selectedRecipients.size} گیرنده انتخاب شد",
+                        title = stringResource(R.string.recipients_selected_count, selectedRecipients.size),
                         names = selectedRecipients.map { it.name.ifBlank { it.number } },
-                        actionLabel = "ادامه",
+                        actionLabel = stringResource(R.string.continue_btn),
                         onAction = onContinue,
                     )
                 }
@@ -3265,7 +3366,7 @@ private fun RecipientPickerScreen(
             ) {
                 Icon(
                     Icons.Filled.Star,
-                    contentDescription = if (selectedTab == 2) "نمایش همهٔ مخاطبان" else "نمایش مخاطبان محبوب",
+                    contentDescription = if (selectedTab == 2) stringResource(R.string.show_all_contacts) else stringResource(R.string.show_favorite_contacts),
                 )
             }
         }
@@ -3285,7 +3386,7 @@ internal fun PickedBar(title: String, names: List<String>, actionLabel: String, 
                 // The number at its beginning gives no direction, so the words after it do.
                 Text(title, color = Color.White, style = LocalTextStyle.current.copy(textDirection = TextDirection.Content))
                 Text(
-                    names.joinToString("، "),
+                    names.joinToString(stringResource(R.string.joiner)),
                     color = Color(0xFF9E9E9E),
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
@@ -3398,4 +3499,4 @@ private fun formatConversationTime(timestamp: Long): String {
 
 internal fun formatTime(timestamp: Long): String =
     if (DateCalendarStore.calendar.value == DateCalendar.Jalali) formatJalaliTime(timestamp)
-    else DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timestamp))
+    else DateFormat.getTimeInstance(DateFormat.SHORT, if (LanguageSettings.isEnglish) java.util.Locale.ENGLISH else java.util.Locale.getDefault()).format(Date(timestamp))

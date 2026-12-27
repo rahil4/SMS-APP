@@ -32,7 +32,8 @@ class SettingsChromeTest : AppTest() {
         // The arrow goes back to the inbox, and the settings title is gone with it.
         clickIcon("بازگشت")
         rule.onNodeWithText("تنظیمات").assertDoesNotExist()
-        rule.onNodeWithText("پیامک").assertExists()
+        // The top bar carries no app name any more.
+        rule.onNodeWithText("پیامک").assertDoesNotExist()
     }
 
     @Test

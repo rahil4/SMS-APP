@@ -36,7 +36,7 @@ internal class SmsReceiver : BroadcastReceiver() {
         runCatching {
             context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
         }.onFailure {
-            Toast.makeText(context, "ذخیرهٔ پیام دریافتی ناموفق بود.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, LanguageSettings.localizedString(context, R.string.sms_received_save_failed), Toast.LENGTH_SHORT).show()
         }
         if (ContactPreferences.isMuted(context, address) || ConversationGroupsRepository.isMuted(context, address) ||
             ConversationGroupsRepository.isSpam(context, address)
@@ -57,15 +57,14 @@ internal class SmsStatusReceiver : BroadcastReceiver() {
         val delivered = intent.action?.contains("SMS_DELIVERED") == true
         if (delivered) {
             if (resultCode == android.app.Activity.RESULT_OK) {
-                Toast.makeText(context, "گزارش تحویل پیام دریافت شد.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, LanguageSettings.localizedString(context, R.string.delivery_report_received), Toast.LENGTH_SHORT).show()
             }
             return
         }
-        val message = if (resultCode == android.app.Activity.RESULT_OK) {
-            "پیامک ارسال شد."
-        } else {
-            "ارسال پیامک ناموفق بود؛ پوشش شبکه و اعتبار سیم‌کارت را بررسی کنید."
-        }
+        val message = LanguageSettings.localizedString(
+            context,
+            if (resultCode == android.app.Activity.RESULT_OK) R.string.message_sent_ok else R.string.message_sent_failed,
+        )
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 }

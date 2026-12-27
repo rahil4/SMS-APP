@@ -1,6 +1,7 @@
 package com.example.smsapp
 
 import android.content.ClipData
+import androidx.compose.ui.res.stringResource
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -49,6 +50,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -162,7 +164,7 @@ internal fun ThreadTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
             ContactInitials(initials, 36.dp, address)
             Column(Modifier.weight(1f).padding(start = 12.dp, end = if (onShowDetails != null) 4.dp else 16.dp)) {
@@ -181,7 +183,7 @@ internal fun ThreadTopBar(
             }
             if (onShowDetails != null) {
                 IconButton(onClick = onShowDetails) {
-                    Icon(AppIcons.ChevronDown, contentDescription = "جزئیات مخاطب")
+                    Icon(AppIcons.ChevronDown, contentDescription = stringResource(R.string.contact_details))
                 }
             }
         }
@@ -267,12 +269,12 @@ internal fun ThreadScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "گیرندگان",
+                        stringResource(R.string.recipients),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onPickContact) {
-                        Icon(Icons.Filled.Add, contentDescription = "افزودن گیرنده")
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_recipient))
                     }
                 }
                 if (selectedRecipients.isNotEmpty()) {
@@ -292,7 +294,7 @@ internal fun ThreadScreen(
         }
         if (selectedMessageIds.isNotEmpty()) {
             Text(
-                "برای انتخاب چند پیام، پیام‌های دیگر را لمس کنید؛ برای کپی یا حذف از نوار بالا استفاده کنید.",
+                stringResource(R.string.select_more_hint),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -302,7 +304,7 @@ internal fun ThreadScreen(
             if (address != null && items != null && items.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("شروع گفتگو با", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.start_conversation_with), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             address,
                             style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
@@ -336,7 +338,7 @@ internal fun ThreadScreen(
                     val next = simCards[(simCards.indexOf(sim) + 1) % simCards.size]
                     chosenSubscriptionId = next.subscriptionId
                     Drafts.set(context, draftAddress, draft()?.text.orEmpty(), next.subscriptionId, isInTrash)
-                    Toast.makeText(context, "ارسال با ${describeSim(next)}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.send_via_sim, describeSim(context, next)), Toast.LENGTH_SHORT).show()
                 },
                 canSend = message.isNotBlank() && (address != null || selectedRecipients.isNotEmpty()),
                 onSend = {
@@ -363,8 +365,8 @@ private fun sendingSim(simCards: List<SimCard>, chosenSubscriptionId: Int?, mess
         ?: simCards.firstOrNull()
 }
 
-private fun describeSim(sim: SimCard): String =
-    listOf("سیم‌کارت ${sim.slotNumber}", sim.label).filter(String::isNotBlank).joinToString(" · ")
+private fun describeSim(context: Context, sim: SimCard): String =
+    listOf(LanguageSettings.localizedString(context, R.string.sim_card_label, sim.slotNumber), sim.label).filter(String::isNotBlank).joinToString(" · ")
 
 @Composable
 private fun MessageList(
@@ -446,6 +448,7 @@ private fun messagesWithDateLine(messages: List<SmsItem>): Set<Long> {
 
 @Composable
 private fun DateLine(timestamp: Long, sim: SimCard?) {
+    val context = LocalContext.current
     val style = TextStyle(
         color = DateLineColor,
         fontSize = 14.sp,
@@ -460,7 +463,7 @@ private fun DateLine(timestamp: Long, sim: SimCard?) {
     ) {
         // Weighted, so with large text the date wraps instead of pushing the SIM off the screen.
         Text(
-            remember(timestamp, DateCalendarStore.calendar.value) { formatMessageDate(timestamp) },
+            remember(timestamp, DateCalendarStore.calendar.value, LanguageSettings.code) { formatMessageDate(context, timestamp) },
             Modifier.weight(1f, fill = false),
             style = style,
         )
@@ -473,13 +476,13 @@ private fun DateLine(timestamp: Long, sim: SimCard?) {
     }
 }
 
-private fun formatMessageDate(timestamp: Long): String {
+private fun formatMessageDate(context: Context, timestamp: Long): String {
     val date = if (DateCalendarStore.calendar.value == DateCalendar.Jalali) {
-        "${formatJalaliWeekday(timestamp)}، ${formatJalaliDate(timestamp)}"
+        LanguageSettings.localizedString(context, R.string.thread_date_header, formatJalaliWeekday(timestamp), formatJalaliDate(timestamp))
     } else {
         val year = { time: Long -> Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.YEAR) }
         val fields = if (year(timestamp) == year(System.currentTimeMillis())) "EEEEMMMd" else "EEEEMMMdyyyy"
-        val locale = Locale.getDefault()
+        val locale = if (LanguageSettings.isEnglish) Locale.ENGLISH else Locale.getDefault()
         SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, fields), locale).format(Date(timestamp))
     }
     return "$date • ${formatTime(timestamp)}"
@@ -538,8 +541,8 @@ private fun MessageBubble(
                             Toast.makeText(
                                 context,
                                 when (number.kind) {
-                                    DetectedNumber.Kind.Iban -> "شماره شبا کپی شد."
-                                    else -> "شماره کارت کپی شد."
+                                    DetectedNumber.Kind.Iban -> context.getString(R.string.iban_copied)
+                                    else -> context.getString(R.string.card_number_copied)
                                 },
                                 Toast.LENGTH_SHORT,
                             ).show()
@@ -548,7 +551,7 @@ private fun MessageBubble(
                         else -> try {
                             uriHandler.openUri(link)
                         } catch (_: Exception) {
-                            Toast.makeText(context, "برنامه‌ای برای بازکردن این پیوند پیدا نشد.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.no_app_for_link), Toast.LENGTH_SHORT).show()
                         }
                     }
                 },
@@ -576,7 +579,7 @@ private fun MessageBubble(
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("تماس", style = MaterialTheme.typography.bodyLarge)
+                        Icon(Icons.Filled.Call, contentDescription = stringResource(R.string.call))
                     }
                     Row(
                         modifier = Modifier
@@ -585,17 +588,17 @@ private fun MessageBubble(
                             .clickable {
                                 context.copyNumber(number.digits)
                                 actionNumber = null
-                                Toast.makeText(context, "شماره تلفن کپی شد.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.phone_number_copied), Toast.LENGTH_SHORT).show()
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("کپی", style = MaterialTheme.typography.bodyLarge)
+                        Icon(AppIcons.Copy, contentDescription = stringResource(R.string.copy))
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { actionNumber = null }) { Text("لغو") }
+                TextButton(onClick = { actionNumber = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -603,7 +606,7 @@ private fun MessageBubble(
 
 /** Puts [digits] on the clipboard, ready to paste into a dialler or a bank app. */
 private fun Context.copyNumber(digits: String) {
-    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("شماره", digits))
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(getString(R.string.number_word), digits))
 }
 
 private fun withLinks(body: String): AnnotatedString {
@@ -714,7 +717,7 @@ private fun Composer(
                     Box(Modifier.heightIn(min = 48.dp).padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                         if (message.isEmpty()) {
                             Text(
-                                if (firstName == null) "نوشتن پیامک…" else "پیام به $firstName",
+                                if (firstName == null) stringResource(R.string.write_message_hint) else stringResource(R.string.message_to_name, firstName),
                                 modifier = Modifier.fillMaxWidth(),
                                 color = PlaceholderColor,
                                 style = textStyle,
@@ -729,7 +732,7 @@ private fun Composer(
             )
             if (message.isNotBlank()) {
                 Text(
-                    if (partCount > 1) "این متن به $partCount پیامک تقسیم و ارسال می‌شود." else "۱ پیامک",
+                    if (partCount > 1) stringResource(R.string.message_split_notice, partCount) else stringResource(R.string.one_message),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     color = PlaceholderColor,
                     style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Rtl),
@@ -742,7 +745,7 @@ private fun Composer(
                     .size(48.dp)
                     .then(if (canChangeSim) Modifier.clickable(role = Role.Button, onClick = onChangeSim) else Modifier)
                     .semantics {
-                        contentDescription = if (canChangeSim) "تغییر سیم‌کارت؛ اکنون ${describeSim(sim)}" else describeSim(sim)
+                        contentDescription = if (canChangeSim) context.getString(R.string.sim_changed_now, describeSim(context, sim)) else describeSim(context, sim)
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -753,7 +756,7 @@ private fun Composer(
             IconButton(onClick = onSend, enabled = canSend) {
                 Icon(
                     AppIcons.Send,
-                    contentDescription = "ارسال",
+                    contentDescription = stringResource(R.string.send),
                     tint = if (canSend) Color.White else ComposerDisabledColor,
                 )
             }

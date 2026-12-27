@@ -1,6 +1,7 @@
 package com.example.smsapp
 
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -132,6 +133,75 @@ internal val GroupBarPalette = listOf(
 /** The text and icons on the top bar. A light colour needs a dark one to be read. */
 internal fun barContentColor(bar: Color): Color = if (bar.luminance() > 0.3f) Color(0xFF14181C) else Color.White
 
+/** A tab's name in the chosen language; one's own groups wear the name the user gave them. */
+@Composable
+internal fun localizedTabLabel(tab: InboxTab): String = when (tab) {
+    is InboxTab.Group -> tab.name
+    InboxTab.Main -> stringResource(R.string.tab_all)
+    InboxTab.Chat -> stringResource(R.string.tab_chat)
+    InboxTab.Bank -> stringResource(R.string.tab_bank)
+    InboxTab.Systems -> stringResource(R.string.tab_systems)
+    InboxTab.Archive -> stringResource(R.string.archive)
+    InboxTab.Spam -> stringResource(R.string.spam)
+}
+
+/** A colour's name in the chosen language; the palettes themselves store one name per colour. */
+@Composable
+internal fun localizedColorName(name: String): String = when (name) {
+    "آبی" -> stringResource(R.string.color_blue)
+    "سرمه‌ای" -> stringResource(R.string.color_navy)
+    "لاجوردی" -> stringResource(R.string.color_lapis)
+    "نفتی" -> stringResource(R.string.color_petrol)
+    "یشمی" -> stringResource(R.string.color_jade)
+    "جنگلی" -> stringResource(R.string.color_forest)
+    "زیتونی" -> stringResource(R.string.color_olive)
+    "خرمایی" -> stringResource(R.string.color_chestnut)
+    "زرشکی" -> stringResource(R.string.color_crimson)
+    "عنابی" -> stringResource(R.string.color_maroon)
+    "دودی" -> stringResource(R.string.color_smoky)
+    "ذغالی" -> stringResource(R.string.color_charcoal)
+    "سبز کاجی" -> stringResource(R.string.color_pine)
+    "هویجی" -> stringResource(R.string.color_carrot)
+    "کهربایی" -> stringResource(R.string.color_amber)
+    "کرمی" -> stringResource(R.string.color_cream)
+    "نعنایی" -> stringResource(R.string.color_mint)
+    "دریایی" -> stringResource(R.string.color_sea)
+    "نیلی" -> stringResource(R.string.color_indigo)
+    "بنفش" -> stringResource(R.string.color_violet)
+    "ارغوانی" -> stringResource(R.string.color_purple)
+    "صورتی" -> stringResource(R.string.color_pink)
+    "قرمز" -> stringResource(R.string.color_red)
+    "نارنجی" -> stringResource(R.string.color_orange)
+    "قهوه‌ای" -> stringResource(R.string.color_brown)
+    "سبز" -> stringResource(R.string.color_green)
+    "سبزآبی" -> stringResource(R.string.color_teal)
+    "فیروزه‌ای" -> stringResource(R.string.color_turquoise)
+    "خاکستری" -> stringResource(R.string.color_gray)
+    else -> name
+}
+
+/** A preset picture's name in the chosen language, by the id the user picked. */
+@Composable
+internal fun localizedPresetName(id: String, fallback: String): String = when (id) {
+    "star" -> stringResource(R.string.preset_star)
+    "heart" -> stringResource(R.string.preset_heart)
+    "home" -> stringResource(R.string.preset_home)
+    "briefcase" -> stringResource(R.string.preset_bag)
+    "people" -> stringResource(R.string.preset_people)
+    "tag" -> stringResource(R.string.preset_tag)
+    "folder" -> stringResource(R.string.preset_folder)
+    "bag" -> stringResource(R.string.preset_shopping)
+    "bell" -> stringResource(R.string.preset_bell)
+    "globe" -> stringResource(R.string.preset_globe)
+    "phone" -> stringResource(R.string.preset_phone)
+    "mail" -> stringResource(R.string.preset_mail)
+    "music" -> stringResource(R.string.preset_music)
+    "car" -> stringResource(R.string.preset_car)
+    "gift" -> stringResource(R.string.preset_gift)
+    "camera" -> stringResource(R.string.preset_camera)
+    else -> fallback
+}
+
 /**
  * The tabs at the bottom of the blue bar, from the right: the main tab, the default categories, one's own
  * groups, and the archive last of all, in the same scrolling row. A tap chooses a tab; a tap on the tab that
@@ -168,7 +238,7 @@ internal fun InboxTabs(
     ) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp)) {
             LabelTab(
-                label = "همه",
+                label = stringResource(R.string.tab_all),
                 icon = {
                     InboxGlyph(
                         tint = tabColor(selected == InboxTab.Main, contentColor),
@@ -181,15 +251,15 @@ internal fun InboxTabs(
                 contentColor = contentColor,
                 onSelect = { onSelect(InboxTab.Main) },
             ) { close ->
-                SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(InboxTab.Main)) {
+                SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Main)) {
                     ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Main), it)
                 }
-                MenuItem("گروه جدید") { close(); onCreateGroup() }
+                MenuItem(stringResource(R.string.new_group)) { close(); onCreateGroup() }
             }
             InboxTab.defaultCategories.filter { groups.isVisible(it) }.forEach { tab ->
                 key(InboxTab.id(tab)) {
                     LabelTab(
-                        label = InboxTab.label(tab),
+                        label = localizedTabLabel(tab),
                         icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(tabIconSize)) },
                         unreadCount = unreadCounts[tab] ?: 0,
                         isMuted = groups.isMuted(tab),
@@ -198,11 +268,11 @@ internal fun InboxTabs(
                         contentColor = contentColor,
                         onSelect = { onSelect(tab) },
                     ) { close ->
-                        SwitchItem("بی‌صدا", groups.isMuted(tab)) { ConversationGroupsRepository.setMuted(context, InboxTab.id(tab), it) }
-                        SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(tab)) {
+                        SwitchItem(stringResource(R.string.mute), groups.isMuted(tab)) { ConversationGroupsRepository.setMuted(context, InboxTab.id(tab), it) }
+                        SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(tab)) {
                             ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(tab), it)
                         }
-                        MenuItem("رنگ نوار") { close(); coloringTab = tab }
+                        MenuItem(stringResource(R.string.bar_color)) { close(); coloringTab = tab }
                     }
                 }
             }
@@ -220,21 +290,21 @@ internal fun InboxTabs(
                         contentColor = contentColor,
                         onSelect = { onSelect(InboxTab.Group(name)) },
                     ) { close ->
-                        MenuItem("افزودن گفتگو") { close(); onAddConversations(name) }
-                        SwitchItem("بی‌صدا", name in groups.mutedNames) { ConversationGroupsRepository.setMuted(context, name, it) }
-                        SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(InboxTab.Group(name))) {
+                        MenuItem(stringResource(R.string.add_conversations)) { close(); onAddConversations(name) }
+                        SwitchItem(stringResource(R.string.mute), name in groups.mutedNames) { ConversationGroupsRepository.setMuted(context, name, it) }
+                        SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Group(name))) {
                             ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Group(name)), it)
                         }
-                        MenuItem("تغییر نام") { close(); renamedGroup = name }
-                        MenuItem("رنگ نوار") { close(); coloringTab = InboxTab.Group(name) }
+                        MenuItem(stringResource(R.string.rename)) { close(); renamedGroup = name }
+                        MenuItem(stringResource(R.string.bar_color)) { close(); coloringTab = InboxTab.Group(name) }
                         // The menu stays open for these two, because the tab can have more than one place to go.
-                        MenuItem("بردن به راست", enabled = index > 0) {
+                        MenuItem(stringResource(R.string.move_right), enabled = index > 0) {
                             ConversationGroupsRepository.moveGroup(context, name, towardsFirst = true)
                         }
-                        MenuItem("بردن به چپ", enabled = index < groups.names.lastIndex) {
+                        MenuItem(stringResource(R.string.move_left), enabled = index < groups.names.lastIndex) {
                             ConversationGroupsRepository.moveGroup(context, name, towardsFirst = false)
                         }
-                        MenuItem("حذف گروه", color = MaterialTheme.colorScheme.error) { close(); deletedGroup = name }
+                        MenuItem(stringResource(R.string.delete_group), color = MaterialTheme.colorScheme.error) { close(); deletedGroup = name }
                     }
                   }
                 }
@@ -242,26 +312,27 @@ internal fun InboxTabs(
         // The archive stands with the categories, last in the same row; a picture leaves room for them.
         val isArchiveSelected = selected == InboxTab.Archive
         val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
+        val archiveDesc = stringResource(R.string.archive)
         var isArchiveMenuOpen by remember { mutableStateOf(false) }
         Box {
             Tab(
                 isSelected = isArchiveSelected,
                 isEnabled = isEnabled,
                 onClick = { if (isArchiveSelected) isArchiveMenuOpen = true else onSelect(InboxTab.Archive) },
-                onClickLabel = if (isArchiveSelected) "بازکردن منو" else null,
+                onClickLabel = if (isArchiveSelected) stringResource(R.string.open_menu) else null,
                 contentColor = contentColor,
             ) {
                 Box {
                     ArchiveGlyph(
                         tint = tabColor(isArchiveSelected, contentColor),
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(tabIconSize)
-                            .semantics { contentDescription = "بایگانی" },
+                            .semantics { contentDescription = archiveDesc },
                     )
                     if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
                 }
             }
             DropdownMenu(expanded = isArchiveMenuOpen, onDismissRequest = { isArchiveMenuOpen = false }) {
-                SwitchItem("فقط خوانده‌نشده‌ها", groups.isUnreadOnly(InboxTab.Archive)) {
+                SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Archive)) {
                     ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Archive), it)
                 }
             }
@@ -271,8 +342,8 @@ internal fun InboxTabs(
 
     renamedGroup?.let { name ->
         GroupNameDialog(
-            title = "تغییر نام گروه",
-            confirmLabel = "ذخیره",
+            title = stringResource(R.string.rename_group),
+            confirmLabel = stringResource(R.string.save),
             initialName = name,
             initialIconId = groups.icons[name] ?: DEFAULT_CATEGORY_ICON_ID,
             onConfirm = { newName, iconId ->
@@ -289,16 +360,16 @@ internal fun InboxTabs(
     deletedGroup?.let { name ->
         AlertDialog(
             onDismissRequest = { deletedGroup = null },
-            title = { Text("حذف گروه «$name»؟") },
-            text = { Text("فقط خود گروه حذف می‌شود. گفتگوهای آن با همهٔ پیام‌هایشان می‌مانند.") },
+            title = { Text(stringResource(R.string.delete_group_question, name)) },
+            text = { Text(stringResource(R.string.delete_group_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     deletedGroup = null
                     onSelect(InboxTab.Main)
                     ConversationGroupsRepository.deleteGroup(context, name)
-                }) { Text("حذف گروه", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.delete_group), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deletedGroup = null }) { Text("لغو") } },
+            dismissButton = { TextButton(onClick = { deletedGroup = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     coloringTab?.let { tab ->
@@ -321,20 +392,21 @@ private fun tabColor(isSelected: Boolean, content: Color) = content.copy(alpha =
 internal fun GroupColorDialog(selected: Color, onSelect: (Color) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("رنگ نوار گروه") },
+        title = { Text(stringResource(R.string.group_bar_color)) },
         text = {
             // On a short screen the last rows of the palette would sit below the dialog, where no tap can reach them.
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 GroupBarPalette.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         row.forEach { option ->
+                            val colorName = localizedColorName(option.name)
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(option.color)
                                     .selectable(selected = option.color == selected, role = Role.RadioButton) { onSelect(option.color) }
-                                    .semantics { contentDescription = option.name },
+                                    .semantics { contentDescription = colorName },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (option.color == selected) {
@@ -347,7 +419,7 @@ internal fun GroupColorDialog(selected: Color, onSelect: (Color) -> Unit, onDism
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -382,7 +454,7 @@ private fun LabelTab(
             isEnabled = isEnabled,
             // As with the main tab: a tap chooses the tab, a tap on the chosen tab opens its menu at once.
             onClick = { if (isSelected) isMenuOpen = true else onSelect() },
-            onClickLabel = if (isSelected) "بازکردن منو" else null,
+            onClickLabel = if (isSelected) stringResource(R.string.open_menu) else null,
             contentColor = contentColor,
         ) {
             if (icon != null) {
@@ -505,7 +577,7 @@ internal fun GroupNameDialog(
     }
     var selectedIcon by rememberSaveable { mutableStateOf(initialIconId) }
     fun confirm() {
-        if (!onConfirm(name.text, selectedIcon)) Toast.makeText(context, "نام گروه خالی، تکراری یا رزروشده است.", Toast.LENGTH_SHORT).show()
+        if (!onConfirm(name.text, selectedIcon)) Toast.makeText(context, context.getString(R.string.group_name_invalid), Toast.LENGTH_SHORT).show()
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -519,16 +591,17 @@ internal fun GroupNameDialog(
                     value = name,
                     onValueChange = { name = it },
                     modifier = Modifier.focusRequester(focusRequester),
-                    label = { Text("نام گروه") },
+                    label = { Text(stringResource(R.string.group_name)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { confirm() }),
                     singleLine = true,
                 )
-                Text("آیکون", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.icon_word), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium)
                 Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     GenericCategoryIcons.chunked(4).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             row.forEach { option ->
+                                val presetName = localizedPresetName(option.id, option.label)
                                 val isSelected = option.id == selectedIcon
                                 Box(
                                     modifier = Modifier
@@ -536,7 +609,7 @@ internal fun GroupNameDialog(
                                         .clip(CircleShape)
                                         .then(if (isSelected) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
                                         .selectable(selected = isSelected, role = Role.RadioButton) { selectedIcon = option.id }
-                                        .semantics { contentDescription = option.label },
+                                        .semantics { contentDescription = presetName },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     option.glyph(
@@ -551,7 +624,7 @@ internal fun GroupNameDialog(
             }
         },
         confirmButton = { TextButton(onClick = ::confirm) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -567,13 +640,13 @@ internal fun AssignGroupDialog(
     val presentGroups = addresses.map { groups.groupOf[conversationKey(it)] }.distinct()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (addresses.size == 1) "گروه گفتگو" else "گروه ${addresses.size} گفتگو") },
+        title = { Text(if (addresses.size == 1) stringResource(R.string.conversation_group) else stringResource(R.string.assign_dialog_title_many, addresses.size)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 // «بدون گروه» is the user's word that it belongs nowhere, which is also where a
                 // conversation nobody has placed sits: the main tab.
-                val choices: List<Pair<String?, String>> = listOf(InboxTab.NONE_ID to "بدون گروه") +
-                    InboxTab.defaultCategories.map { InboxTab.id(it) to InboxTab.label(it) } +
+                val choices: List<Pair<String?, String>> = listOf(InboxTab.NONE_ID to stringResource(R.string.no_group)) +
+                    InboxTab.defaultCategories.map { InboxTab.id(it) to localizedTabLabel(it) } +
                     groups.names.map { it to it }
                 choices.forEach { (value, label) ->
                     val isPresent = presentGroups == listOf(value)
@@ -601,7 +674,7 @@ internal fun AssignGroupDialog(
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     Text(
-                        "گروه جدید",
+                        stringResource(R.string.new_group),
                         Modifier.padding(start = 10.dp),
                         color = MaterialTheme.colorScheme.secondary,
                         style = MaterialTheme.typography.bodyLarge,
@@ -610,7 +683,7 @@ internal fun AssignGroupDialog(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -658,7 +731,7 @@ internal fun AddToGroupScreen(
                             keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                             decorationBox = { innerTextField ->
                                 Box {
-                                    if (query.isEmpty()) Text("نام، شماره یا متن", color = Color.White.copy(alpha = 0.65f))
+                                    if (query.isEmpty()) Text(stringResource(R.string.name_number_or_text), color = Color.White.copy(alpha = 0.65f))
                                     innerTextField()
                                 }
                             },
@@ -666,7 +739,7 @@ internal fun AddToGroupScreen(
                     },
                     actions = {
                         IconButton(onClick = onClose) {
-                            Icon(Icons.Filled.Close, contentDescription = "بستن افزودن گفتگو", tint = Color.White)
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close_add_conversations), tint = Color.White)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -678,10 +751,10 @@ internal fun AddToGroupScreen(
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 item(key = "hint") {
                     when {
-                        candidates.isEmpty() -> EmptyMessage("گفتگوی دیگری برای افزودن نیست.")
-                        found.isEmpty() -> EmptyMessage("گفتگویی با این عبارت پیدا نشد.")
+                        candidates.isEmpty() -> EmptyMessage(stringResource(R.string.nothing_else_to_add))
+                        found.isEmpty() -> EmptyMessage(stringResource(R.string.nothing_found_for_query))
                         else -> Text(
-                            "گفتگوهایی را که باید در «$groupName» باشند لمس کنید.",
+                            stringResource(R.string.tap_hint_for_group, groupName),
                             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium,
@@ -707,9 +780,9 @@ internal fun AddToGroupScreen(
             }
             if (selectedKeys.isNotEmpty()) {
                 PickedBar(
-                    title = "${selectedKeys.size} گفتگو انتخاب شد",
+                    title = stringResource(R.string.conversations_selected_plain, selectedKeys.size),
                     names = candidates.filter { it.key in selectedKeys }.map { it.displayName ?: it.address },
-                    actionLabel = "افزودن",
+                    actionLabel = stringResource(R.string.add),
                     onAction = { onAdd(selectedKeys) },
                 )
             }

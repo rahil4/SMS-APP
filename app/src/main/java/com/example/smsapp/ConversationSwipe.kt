@@ -1,6 +1,7 @@
 package com.example.smsapp
 
 import android.content.Context
+import androidx.compose.ui.res.stringResource
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
@@ -207,7 +208,7 @@ internal fun DeleteBar(address: String, isOpen: Boolean, armed: Boolean, onDelet
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary)) {
         BarButton(onClick = { if (isLidOpen) onDelete() else isLidOpen = true }) {
-            val description = if (isLidOpen) "تأیید حذف گفتگو" else "حذف گفتگو"
+            val description = stringResource(if (isLidOpen) R.string.swipe_delete_confirm else R.string.swipe_delete_conversation)
             Canvas(Modifier.size(24.dp).semantics { contentDescription = description }) {
                 scale(size.width / 24f, pivot = Offset.Zero) {
                     drawPath(TrashCan, Color.White)
@@ -219,7 +220,7 @@ internal fun DeleteBar(address: String, isOpen: Boolean, armed: Boolean, onDelet
         if (messageCount > 0) {
             Column(Modifier.align(Alignment.CenterStart).padding(start = 77.dp)) {
                 Text(messageCount.toString(), color = Color.White, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Light)
-                Text("پیام", color = Color(0xFFB2D8FF), fontSize = 14.sp, lineHeight = 20.sp)
+                Text(stringResource(R.string.message_word), color = Color(0xFFB2D8FF), fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
         // Far enough with the finger: the release deletes without the second tap. It darkens the whole bar.

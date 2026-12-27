@@ -2,6 +2,7 @@ package com.example.smsapp
 
 import android.os.Build
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -269,7 +271,11 @@ abstract class AppTest {
 
     private fun closeMenuOnce(title: String = "پیامک", probe: String? = null) {
         if (probe == null || !shown(probe)) return
-        rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
+        // The bar wears no title to tap any more; a tap in the far corner of the main window, outside
+        // the menu, dismisses it. The popup is a second semantics root, so tap the largest one.
+        val roots = rule.onAllNodes(isRoot()).fetchSemanticsNodes()
+        val mainIndex = roots.indices.maxByOrNull { roots[it].boundsInRoot.width * roots[it].boundsInRoot.height } ?: 0
+        rule.onAllNodes(isRoot()).get(mainIndex).performTouchInput { click(Offset(24f, 24f)) }
         settle()
         if (!shown(probe)) return
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -537,7 +543,7 @@ class MultiMoveTest : AppTest() {
             settle()
         }
         clickOn("انتقال به گروه")
-        awaitShown("گروه 3 گفتگو")
+        awaitShown("گروه ۳ گفتگو")
         chooseGroupInDialog("یک")
         settleLong()
         drainToasts()
