@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -83,7 +84,7 @@ class DefaultCategoriesTest : AppTest() {
         assertShown("چت")
         assertShown("بانک")
         assertShown("سامانه‌ها")
-        rule.onNodeWithContentDescription("بانک را نشان بده").performTouchInput { click(center) }
+        rule.onNodeWithContentDescription("بانک را نشان بده").performScrollTo().performTouchInput { click(center) }
         settle()
         clickIcon("بازگشت")
         settleLong()

@@ -2285,7 +2285,6 @@ private fun SettingsScreen(
     // A plain preference list: a small grey heading per subject, full-width
     // rows under it, a hairline between rows — no cards, no paragraphs.
     Column(modifier.padding(horizontal = 20.dp, vertical = 4.dp).verticalScroll(rememberScrollState())) {
-        SectionHeader(stringResource(R.string.language))
         SettingRow(stringResource(R.string.language), stringResource(if (LanguageSettings.isEnglish) R.string.language_en else R.string.language_fa)) { choosingLanguage = true }
 
         SectionHeader(stringResource(R.string.conversation_swipe))
