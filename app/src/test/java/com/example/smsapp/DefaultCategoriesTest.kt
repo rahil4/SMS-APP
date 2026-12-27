@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
@@ -53,6 +54,18 @@ class DefaultCategoriesTest : AppTest() {
         }
         val positions = listOf("همه", "چت", "بانک", "سامانه‌ها", "بایگانی").map { centreXOf(it) }
         assertEquals(positions.sortedDescending(), positions)
+    }
+
+    @Test
+    fun theTabsShareTheWholeBarWhenTheyFit() {
+        settleLong()
+        // Five tabs on this screen: they take an equal share of the bar, so the last one (the archive,
+        // at the far end in RTL) stands near the edge instead of leaving the end of the bar empty.
+        val barWidth = rule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val archiveLeft = rule.onNodeWithContentDescription("بایگانی").fetchSemanticsNode().boundsInRoot.left
+        if (archiveLeft > barWidth * 0.25f) {
+            fail("the last tab leaves the bar's end empty (left edge at $archiveLeft of $barWidth); on screen: ${screenTexts()}")
+        }
     }
 
     @Test
