@@ -14,7 +14,7 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class LocaleProbeTest : AppTest() {
+class AaaLocaleProbeTest : AppTest() {
 
     init {
         seedAll(listOf("0912000001"))
