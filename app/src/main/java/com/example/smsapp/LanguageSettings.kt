@@ -35,7 +35,8 @@ internal object LanguageSettings {
 
     fun set(context: Context, value: String) {
         if (value !in options) return
-        preferences(context).edit().putString(KEY, value).apply()
+        // Written through at once: the next start reads this back before its first frame, and a queued write could still be in flight.
+        preferences(context).edit().putString(KEY, value).commit()
         code = value
     }
 
