@@ -128,16 +128,18 @@ class SpamTest : AppTest() {
         awaitGone(spammed, timeoutMs = 20_000)
         // For good: not in the spam screen, and not in the trash either.
         assertShown("پیام اسپمی ندارید.")
-        goBack()
+        // Back through the arrow itself: a dispatcher press can land while the screen is still settling.
+        clickIcon("بازگشت")
         settleLong()
-        retrying {
-            if (!shown("سطل بازیافت")) {
-                clickIcon("گزینه‌های بیشتر")
-                awaitMaybe("سطل بازیافت", timeoutMs = 2_500)
-            }
-            // The menu may still be settling into place when the wait above gives up on a loaded runner.
-            clickEventually("سطل بازیافت")
+        if (shown("پیام اسپمی ندارید.")) {
+            clickIcon("بازگشت")
+            settleLong()
         }
+        // The icon is clicked once: on a loaded runner the fetches below can miss the open menu for a
+        // while, and clicking the icon again would toggle it shut instead of opening it.
+        clickIcon("گزینه‌های بیشتر")
+        awaitShown("سطل بازیافت", timeoutMs = 10_000)
+        clickEventually("سطل بازیافت")
         settleLong()
         assertGone(spammed)
     }

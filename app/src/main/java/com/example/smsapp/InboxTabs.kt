@@ -89,7 +89,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -229,7 +229,9 @@ internal fun InboxTabs(
     var coloringTab by remember { mutableStateOf<InboxTab?>(null) }
     val contentColor = barContentColor(barColor)
     val tabIconSize = TabIconSize.dp
-    // The bar's own width, measured as it lies out: whether the tabs fit in it decides below.
+    // The bar's own width, measured as it lies out: whether the tabs fit in it decides below. Read
+    // from the placed position, not from a layout pass: this bar sits under an intrinsic-height row,
+    // whose measuring passes must not feed back into composition.
     var barWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
 
@@ -243,7 +245,7 @@ internal fun InboxTabs(
             .height(IntrinsicSize.Min)
             .alpha(if (isEnabled) 1f else 0.5f),
     ) {
-        Box(Modifier.fillMaxWidth().onSizeChanged { barWidthPx = it.width }) {
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { barWidthPx = it.size.width }) {
             // The tabs standing in the bar, in order, and what each takes: the icon, the tab's own
             // padding, and room for an unread badge when there is one.
             val visibleDefaults = InboxTab.defaultCategories.filter { groups.isVisible(it) }
