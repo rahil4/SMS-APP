@@ -87,6 +87,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -504,6 +506,14 @@ private fun MessageBubble(
     val textOrigin = with(LocalDensity.current) { Offset(startPadding.toPx(), 5.dp.toPx()) }
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var pressPosition by remember { mutableStateOf(Offset.Zero) }
+    val originalViewConfiguration = LocalViewConfiguration.current
+    // A message's menu opens on a half-second press, like a conversation row's.
+    val halfSecondViewConfiguration = remember(originalViewConfiguration) {
+        object : ViewConfiguration by originalViewConfiguration {
+            override val longPressTimeoutMillis: Long = 500L
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides halfSecondViewConfiguration) {
     Text(
         text,
         // Links are resolved from the press position rather than being clickable themselves, because a
@@ -548,6 +558,7 @@ private fun MessageBubble(
         style = MessageTextStyle.copy(fontSize = MessageTextStyle.fontSize * FontZoom.thread.scale.value),
         onTextLayout = { textLayout = it },
     )
+    }
 
     actionNumber?.let { number ->
         AlertDialog(

@@ -2666,14 +2666,15 @@ private fun ConversationCard(
 ) {
     var menuExpanded by remember(conversation.key) { mutableStateOf(false) }
     val originalViewConfiguration = LocalViewConfiguration.current
-    val threeSecondViewConfiguration = remember(originalViewConfiguration) {
+    // The row's menu opens on a half-second press, so it never fires by accident while scrolling.
+    val halfSecondViewConfiguration = remember(originalViewConfiguration) {
         object : ViewConfiguration by originalViewConfiguration {
-            override val longPressTimeoutMillis: Long = 3_000L
+            override val longPressTimeoutMillis: Long = 500L
         }
     }
 
     Box(Modifier.fillMaxWidth()) {
-        CompositionLocalProvider(LocalViewConfiguration provides threeSecondViewConfiguration) {
+        CompositionLocalProvider(LocalViewConfiguration provides halfSecondViewConfiguration) {
             ConversationRow(
                 conversation = conversation,
                 isSelected = isSelected,
