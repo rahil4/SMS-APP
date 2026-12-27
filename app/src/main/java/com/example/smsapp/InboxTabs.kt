@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,8 +90,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -137,8 +134,8 @@ internal fun barContentColor(bar: Color): Color = if (bar.luminance() > 0.3f) Co
 
 /**
  * The tabs at the bottom of the blue bar, from the right: the main tab, the default categories, one's own
- * groups, and the archive last of all, in the same scrolling row. The open main tab's menu opens on one more
- * tap; a category's menu opens on a hold of one second on its picture, so no picture wears an arrow.
+ * groups, and the archive last of all, in the same scrolling row. A tap chooses a tab; a tap on the tab that
+ * is already chosen opens its menu at once, so no picture wears an arrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,7 +195,6 @@ internal fun InboxTabs(
                         isMuted = groups.isMuted(tab),
                         isSelected = selected == tab,
                         isEnabled = isEnabled,
-                        menuOnLongPress = true,
                         contentColor = contentColor,
                         onSelect = { onSelect(tab) },
                     ) { close ->
@@ -221,7 +217,6 @@ internal fun InboxTabs(
                         isSelected = selected == InboxTab.Group(name),
                         isEnabled = isEnabled,
                         position = index,
-                        menuOnLongPress = true,
                         contentColor = contentColor,
                         onSelect = { onSelect(InboxTab.Group(name)) },
                     ) { close ->
@@ -368,8 +363,6 @@ private fun LabelTab(
     onSelect: () -> Unit,
     isMuted: Boolean = false,
     position: Int = 0,
-    /** A group's tab: its menu opens on a 1-second hold on its picture instead of a tap. No tab wears an arrow. */
-    menuOnLongPress: Boolean = false,
     /** When the tab wears a picture instead of its words, the words become its name for screen readers. */
     icon: (@Composable () -> Unit)? = null,
     menu: @Composable (close: () -> Unit) -> Unit,
@@ -387,10 +380,9 @@ private fun LabelTab(
         Tab(
             isSelected = isSelected,
             isEnabled = isEnabled,
-            onClick = if (menuOnLongPress) onSelect else ({ if (isSelected) isMenuOpen = true else onSelect() }),
-            onClickLabel = if (isSelected && !menuOnLongPress) "بازکردن منو" else null,
-            onLongPress = if (menuOnLongPress) ({ if (!isSelected) onSelect(); isMenuOpen = true }) else null,
-            onLongClickLabel = if (menuOnLongPress) "بازکردن منو" else null,
+            // As with the main tab: a tap chooses the tab, a tap on the chosen tab opens its menu at once.
+            onClick = { if (isSelected) isMenuOpen = true else onSelect() },
+            onClickLabel = if (isSelected) "بازکردن منو" else null,
             contentColor = contentColor,
         ) {
             if (icon != null) {
@@ -412,49 +404,21 @@ private fun LabelTab(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Tab(
     isSelected: Boolean,
     isEnabled: Boolean,
     onClick: () -> Unit,
     onClickLabel: String? = null,
-    /** A hold of this long instead of a tap. Only a group's tab asks for one; see [LabelTab]. */
-    onLongPress: (() -> Unit)? = null,
-    onLongClickLabel: String? = null,
     contentColor: Color = Color.White,
     content: @Composable () -> Unit,
 ) {
-    val originalViewConfiguration = LocalViewConfiguration.current
-    val holdViewConfiguration = remember(originalViewConfiguration) {
-        object : ViewConfiguration by originalViewConfiguration {
-            override val longPressTimeoutMillis: Long = 1_000L
-        }
-    }
-    if (onLongPress != null) {
-        CompositionLocalProvider(LocalViewConfiguration provides holdViewConfiguration) {
-            TabSurface(
-                isSelected = isSelected,
-                contentColor = contentColor,
-                press = Modifier.combinedClickable(
-                    enabled = isEnabled,
-                    onClickLabel = onClickLabel,
-                    onLongClickLabel = onLongClickLabel,
-                    role = Role.Tab,
-                    onClick = onClick,
-                    onLongClick = onLongPress,
-                ),
-                content = content,
-            )
-        }
-    } else {
-        TabSurface(
-            isSelected = isSelected,
-            contentColor = contentColor,
-            press = Modifier.clickable(enabled = isEnabled, onClickLabel = onClickLabel, role = Role.Tab, onClick = onClick),
-            content = content,
-        )
-    }
+    TabSurface(
+        isSelected = isSelected,
+        contentColor = contentColor,
+        press = Modifier.clickable(enabled = isEnabled, onClickLabel = onClickLabel, role = Role.Tab, onClick = onClick),
+        content = content,
+    )
 }
 
 @Composable

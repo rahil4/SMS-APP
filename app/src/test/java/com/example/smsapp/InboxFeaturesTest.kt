@@ -213,18 +213,8 @@ abstract class AppTest {
         throw last!!
     }
 
-    /** Opens a group's menu by holding its name for a second; the hold also chooses the group. */
-    protected fun openGroupMenu(tab: String, probe: String) = retrying { openGroupMenuOnce(tab, probe) }
-
-    private fun openGroupMenuOnce(tab: String, probe: String) {
-        hold(tab, 1_200)
-        if (!awaitMaybe(probe, 2_500)) {
-            fail("the menu of «$tab» did not open on a one-second hold («$probe» missing); on screen: ${screenTexts()} ;; ${worldProbe()}")
-        }
-        if (!tabIsSelected(tab)) {
-            fail("«$probe» is on screen but «$tab» is not the chosen tab; on screen: ${screenTexts()}")
-        }
-    }
+    /** Opens a group's menu like any tab's: a tap chooses it, a tap on the chosen tab opens its menu. */
+    protected fun openGroupMenu(tab: String, probe: String) = retrying { openTabMenuOnce(tab, probe) }
 
     /** Opens the menu of a tab: the first tap may only select the tab, the second opens its menu. */
     protected fun openTabMenu(tab: String, probe: String) = retrying { openTabMenuOnce(tab, probe) }
@@ -753,36 +743,37 @@ class GroupBarColourTest : AppTest() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class GroupHoldMenuTest : AppTest() {
+class GroupTapMenuTest : AppTest() {
 
     init {
         seedAll(listOf("0912000001"))
     }
 
     @Test
-    fun tappingTheChosenGroupDoesNotOpenItsMenu() {
+    fun tappingTheChosenGroupOpensItsMenuAtOnce() {
         settleLong()
         createGroup("یک")
+        // Creating the group leaves it chosen; one more tap on it opens its menu, with no hold.
         clickTab("یک")
-        clickTab("یک")
-        if (shown("رنگ نوار")) {
-            fail("a tap on the chosen group opened its menu; on screen: ${screenTexts()}")
-        }
-        hold("یک", 600)
-        if (shown("رنگ نوار")) {
-            fail("a hold shorter than a second opened the group's menu; on screen: ${screenTexts()}")
-        }
+        awaitShown("رنگ نوار")
+        if (!tabIsSelected("یک")) fail("the group's menu is open but the group is not chosen; on screen: ${screenTexts()}")
+        closeMenu("پیامک", "رنگ نوار")
     }
 
     @Test
-    fun holdingTheGroupNameOpensItsMenuAndChoosesTheGroup() {
+    fun theFirstTapChoosesTheGroupAndOnlyTheSecondOpensItsMenu() {
         settleLong()
         createGroup("یک")
         clickTab("همه")
         if (tabIsSelected("یک")) fail("the group is chosen after all; on screen: ${screenTexts()}")
-        hold("یک", 1_200)
+        clickTab("یک")
+        settleLong()
+        if (shown("رنگ نوار")) {
+            fail("a tap on an unchosen group opened its menu; on screen: ${screenTexts()}")
+        }
+        if (!tabIsSelected("یک")) fail("the first tap did not choose the group; on screen: ${screenTexts()}")
+        clickTab("یک")
         awaitShown("رنگ نوار")
-        if (!tabIsSelected("یک")) fail("the group's menu is open but the group is not chosen; on screen: ${screenTexts()}")
         closeMenu("پیامک", "رنگ نوار")
     }
 }
