@@ -121,7 +121,7 @@ class SpamTest : AppTest() {
         clickEventually("حذف دائمی")
         settleLong()
         // The dialog says what is about to happen.
-        assertShown("حذف دائمی 1 گفتگو؟")
+        assertShown("حذف دائمی ۱ گفتگو؟")
         clickEventually("حذف دائمی")
         settleLong()
         drainToasts()

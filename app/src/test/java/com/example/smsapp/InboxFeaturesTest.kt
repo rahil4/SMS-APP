@@ -543,7 +543,7 @@ class MultiMoveTest : AppTest() {
             settle()
         }
         clickOn("انتقال به گروه")
-        awaitShown("گروه 3 گفتگو")
+        awaitShown("گروه ۳ گفتگو")
         chooseGroupInDialog("یک")
         settleLong()
         drainToasts()

@@ -44,7 +44,10 @@ class LanguageTest : AppTest() {
             failLanguage("the stored language is ${LanguageSettings.code}, not English")
         }
         // Across a fresh activity the words stay English, and the tab bar runs left-to-right.
+        // (The settings screen is still open after a fresh activity, so leave it first.)
         recreate()
+        settleLong()
+        clickIcon("Back")
         settleLong()
         rule.onNodeWithContentDescription("All").assertExists()
         val allLeft = rule.onNodeWithContentDescription("All").fetchSemanticsNode().boundsInRoot.left
