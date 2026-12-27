@@ -128,11 +128,14 @@ class SpamTest : AppTest() {
         awaitGone(spammed, timeoutMs = 20_000)
         // For good: not in the spam screen, and not in the trash either.
         assertShown("پیام اسپمی ندارید.")
-        // Back through the arrow itself: a dispatcher press can land while the screen is still settling.
-        clickIcon("بازگشت")
-        settleLong()
-        if (shown("پیام اسپمی ندارید.")) {
-            clickIcon("بازگشت")
+        // Leave the spam screen: a back press or an arrow click can be lost while the deletion's
+        // refresh is still settling, so keep pressing until the empty-spam text is actually gone.
+        val leaveDeadline = System.currentTimeMillis() + 20_000
+        while (shown("پیام اسپمی ندارید.")) {
+            if (System.currentTimeMillis() > leaveDeadline) {
+                fail("still on the spam screen; on screen: ${screenTexts()}")
+            }
+            if (shownIcon("بازگشت")) clickIcon("بازگشت") else goBack()
             settleLong()
         }
         // The icon is clicked once: on a loaded runner the fetches below can miss the open menu for a
