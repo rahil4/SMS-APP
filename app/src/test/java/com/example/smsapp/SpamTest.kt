@@ -135,7 +135,8 @@ class SpamTest : AppTest() {
                 clickIcon("گزینه‌های بیشتر")
                 awaitMaybe("سطل بازیافت", timeoutMs = 2_500)
             }
-            clickMenuItem("سطل بازیافت")
+            // The menu may still be settling into place when the wait above gives up on a loaded runner.
+            clickEventually("سطل بازیافت")
         }
         settleLong()
         assertGone(spammed)
