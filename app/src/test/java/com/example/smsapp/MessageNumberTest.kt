@@ -2,6 +2,7 @@ package com.example.smsapp
 
 import android.content.Intent
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
