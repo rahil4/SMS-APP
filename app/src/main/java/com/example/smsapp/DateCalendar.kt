@@ -48,6 +48,11 @@ private val JalaliMonths = listOf(
     "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
 )
 
+private val JalaliMonthsEn = listOf(
+    "Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar",
+    "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand",
+)
+
 private val PersianDigits = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
 
 /** Latin digits as Persian ones; every other character stays as it is. */
@@ -65,16 +70,30 @@ internal fun formatJalaliDate(timestamp: Long): String {
         calendar.get(Calendar.MONTH) + 1,
         calendar.get(Calendar.DAY_OF_MONTH),
     )
-    return "${date.day} ${JalaliMonths[date.month - 1]} ${date.year}".asPersianDigits()
+    val text = "${date.day} ${(if (LanguageSettings.isEnglish) JalaliMonthsEn else JalaliMonths)[date.month - 1]} ${date.year}"
+    return if (LanguageSettings.isEnglish) text else text.asPersianDigits()
 }
 
 /** The hour and minute of [timestamp], as «۱۴:۳۰». */
-internal fun formatJalaliTime(timestamp: Long): String =
-    SimpleDateFormat("HH:mm", Locale.US).format(Date(timestamp)).asPersianDigits()
+internal fun formatJalaliTime(timestamp: Long): String {
+    val text = SimpleDateFormat("HH:mm", Locale.US).format(Date(timestamp))
+    return if (LanguageSettings.isEnglish) text else text.asPersianDigits()
+}
 
 /** The weekday of [timestamp] in Persian, شنبه through جمعه. */
 internal fun formatJalaliWeekday(timestamp: Long): String {
     val weekday = Calendar.getInstance().apply { timeInMillis = timestamp }.get(Calendar.DAY_OF_WEEK)
+    if (LanguageSettings.isEnglish) {
+        return when (weekday) {
+            Calendar.SATURDAY -> "Saturday"
+            Calendar.SUNDAY -> "Sunday"
+            Calendar.MONDAY -> "Monday"
+            Calendar.TUESDAY -> "Tuesday"
+            Calendar.WEDNESDAY -> "Wednesday"
+            Calendar.THURSDAY -> "Thursday"
+            else -> "Friday"
+        }
+    }
     return when (weekday) {
         Calendar.SATURDAY -> "شنبه"
         Calendar.SUNDAY -> "یکشنبه"

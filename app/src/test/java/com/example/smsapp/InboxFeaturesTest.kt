@@ -2,6 +2,7 @@ package com.example.smsapp
 
 import android.os.Build
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -269,7 +270,8 @@ abstract class AppTest {
 
     private fun closeMenuOnce(title: String = "پیامک", probe: String? = null) {
         if (probe == null || !shown(probe)) return
-        rule.onAllNodesWithText(title).get(0).performTouchInput { click(center) }
+        // The bar wears no title to tap any more; a tap in the far corner, outside the menu, dismisses it.
+        rule.onRoot().performTouchInput { click(Offset(24f, 24f)) }
         settle()
         if (!shown(probe)) return
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

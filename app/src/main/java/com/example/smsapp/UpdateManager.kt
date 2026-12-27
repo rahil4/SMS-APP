@@ -26,7 +26,7 @@ internal object UpdateManager {
     private const val MAX_APK_BYTES = 150L * 1024L * 1024L
 
     @Throws(IOException::class)
-    fun findUpdate(currentVersion: String): AppUpdate? {
+    fun findUpdate(context: Context, currentVersion: String): AppUpdate? {
         val connection = (URL(RELEASES_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 12_000
@@ -36,7 +36,7 @@ internal object UpdateManager {
         }
         try {
             if (connection.responseCode !in 200..299) {
-                throw IOException("پاسخ مخزن نسخه‌ها معتبر نبود (${connection.responseCode}).")
+                throw IOException(LanguageSettings.localizedString(context, R.string.update_response_invalid, connection.responseCode))
             }
             val releasesJson = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val releases = JSONArray(releasesJson)
@@ -74,7 +74,7 @@ internal object UpdateManager {
         update: AppUpdate,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): File {
-        if (update.assetSize > MAX_APK_BYTES) throw IOException("حجم فایل به‌روزرسانی بیش از حد مجاز است.")
+        if (update.assetSize > MAX_APK_BYTES) throw IOException(LanguageSettings.localizedString(context, R.string.update_file_too_large))
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val destination = File(directory, "sms-app-${update.versionName}.apk")
         val connection = (URL(update.downloadUrl).openConnection() as HttpURLConnection).apply {
@@ -87,10 +87,10 @@ internal object UpdateManager {
         }
         try {
             if (connection.responseCode !in 200..299) {
-                throw IOException("دریافت فایل ناموفق بود (${connection.responseCode}).")
+                throw IOException(LanguageSettings.localizedString(context, R.string.update_download_failed_code, connection.responseCode))
             }
             val announcedLength = connection.contentLengthLong
-            if (announcedLength > MAX_APK_BYTES) throw IOException("حجم فایل به‌روزرسانی بیش از حد مجاز است.")
+            if (announcedLength > MAX_APK_BYTES) throw IOException(LanguageSettings.localizedString(context, R.string.update_file_too_large))
             val totalBytes = announcedLength.takeIf { it > 0L } ?: update.assetSize.takeIf { it > 0L } ?: -1L
             var written = 0L
             var lastReportedPercent = -1
@@ -103,7 +103,7 @@ internal object UpdateManager {
                         val count = input.read(buffer)
                         if (count < 0) break
                         written += count
-                        if (written > MAX_APK_BYTES) throw IOException("حجم فایل به‌روزرسانی بیش از حد مجاز است.")
+                        if (written > MAX_APK_BYTES) throw IOException(LanguageSettings.localizedString(context, R.string.update_file_too_large))
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                         if (totalBytes > 0L) {
@@ -120,19 +120,19 @@ internal object UpdateManager {
             }
             if (update.assetSize > 0 && written != update.assetSize) {
                 destination.delete()
-                throw IOException("فایل دریافتی کامل نیست؛ دوباره تلاش کنید.")
+                throw IOException(LanguageSettings.localizedString(context, R.string.update_incomplete))
             }
-            if (written == 0L) throw IOException("فایل APK خالی دریافت شد.")
+            if (written == 0L) throw IOException(LanguageSettings.localizedString(context, R.string.update_apk_empty))
             val actualDigest = digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
             if (update.assetSha256 != null && !actualDigest.equals(update.assetSha256, ignoreCase = true)) {
                 destination.delete()
-                throw IOException("صحت فایل APK تأیید نشد؛ نصب متوقف شد.")
+                throw IOException(LanguageSettings.localizedString(context, R.string.update_signature_unverified))
             }
             return destination
         } catch (error: Exception) {
             destination.delete()
             if (error is IOException) throw error
-            throw IOException("دریافت به‌روزرسانی ممکن نشد.", error)
+            throw IOException(LanguageSettings.localizedString(context, R.string.update_download_failed), error)
         } finally {
             connection.disconnect()
         }
@@ -146,21 +146,21 @@ internal object UpdateManager {
             PackageManager.GET_SIGNATURES
         }
         val candidate = context.packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
-            ?: throw IOException("فایل دریافت‌شده APK معتبر نیست.")
+            ?: throw IOException(LanguageSettings.localizedString(context, R.string.update_apk_invalid))
         if (candidate.packageName != context.packageName) {
-            throw IOException("این به‌روزرسانی متعلق به برنامهٔ دیگری است.")
+            throw IOException(LanguageSettings.localizedString(context, R.string.update_other_app))
         }
         if (normalizedVersion(candidate.versionName.orEmpty()) != update.versionName) {
-            throw IOException("شمارهٔ نسخهٔ داخل APK با نسخهٔ انتشار هماهنگ نیست.")
+            throw IOException(LanguageSettings.localizedString(context, R.string.update_version_mismatch))
         }
         val current = context.packageManager.getPackageInfo(context.packageName, flags)
         if (versionCode(candidate) <= versionCode(current)) {
-            throw IOException("این نسخه از نسخهٔ نصب‌شده جدیدتر نیست.")
+            throw IOException(LanguageSettings.localizedString(context, R.string.update_not_newer))
         }
         val candidateSignatures = signatures(candidate)
         val installedSignatures = signatures(current)
         if (candidateSignatures.isEmpty() || candidateSignatures != installedSignatures) {
-            throw IOException("امضای APK با برنامهٔ نصب‌شده یکسان نیست؛ برای جلوگیری از نصب ناامن به‌روزرسانی متوقف شد.")
+            throw IOException(LanguageSettings.localizedString(context, R.string.update_signature_mismatch))
         }
     }
 

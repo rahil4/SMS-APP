@@ -1,6 +1,7 @@
 package com.example.smsapp
 
 import android.content.ActivityNotFoundException
+import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -117,31 +118,31 @@ internal fun ContactDetails(
                         ) {
                             HeaderAction(
                                 icon = if (isMuted) AppIcons.NotificationsActive else AppIcons.NotificationsOff,
-                                description = if (isMuted) "روشن‌کردن اعلان‌ها" else "بی‌صداکردن گفتگو",
+                                description = if (isMuted) stringResource(R.string.unmute_notifications) else stringResource(R.string.mute_conversation),
                                 onClick = onToggleMute,
                             )
                             if (!isInTrash) {
                                 HeaderAction(
                                     icon = if (flags.isPinned) AppIcons.PushPinOff else AppIcons.PushPin,
-                                    description = if (flags.isPinned) "برداشتن سنجاق" else "سنجاق‌کردن گفتگو",
+                                    description = if (flags.isPinned) stringResource(R.string.unpin) else stringResource(R.string.pin_conversation),
                                     onClick = onTogglePin,
                                 )
                             }
                             HeaderAction(
                                 icon = Icons.Filled.Delete,
-                                description = if (isInTrash) "حذف دائمی" else "انتقال به سطل بازیافت",
+                                description = if (isInTrash) stringResource(R.string.delete_forever) else stringResource(R.string.move_to_trash),
                                 onClick = onDelete,
                             )
-                            OverflowMenu("گزینه‌های بیشتر", Color.White) { close ->
+                            OverflowMenu(stringResource(R.string.more_options), Color.White) { close ->
                                 if (isInTrash) {
-                                    MenuItem("بازیابی گفتگو") { close(); onRestore() }
+                                    MenuItem(stringResource(R.string.restore_conversation)) { close(); onRestore() }
                                 } else {
-                                    MenuItem(if (flags.isArchived) "خارج‌کردن از بایگانی" else "بایگانی گفتگو") { close(); onToggleArchive() }
-                                    MenuItem("گروه گفتگو") { close(); onAssignGroup() }
+                                    MenuItem(if (flags.isArchived) stringResource(R.string.remove_from_archive) else stringResource(R.string.archive_conversation)) { close(); onToggleArchive() }
+                                    MenuItem(stringResource(R.string.conversation_group)) { close(); onAssignGroup() }
                                 }
-                                MenuItem("تازه‌سازی") { close(); onRefresh() }
+                                MenuItem(stringResource(R.string.refresh)) { close(); onRefresh() }
                             }
-                            HeaderAction(AppIcons.ChevronUp, "بستن جزئیات", onCollapse)
+                            HeaderAction(AppIcons.ChevronUp, stringResource(R.string.close_details), onCollapse)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 68.dp, bottom = 16.dp),
@@ -157,16 +158,16 @@ internal fun ContactDetails(
                             .verticalScroll(rememberScrollState())
                             .windowInsetsPadding(WindowInsets.navigationBars),
                     ) {
-                        SectionTitle("عمومی")
+                        SectionTitle(stringResource(R.string.general))
                         Box(
                             Modifier.fillMaxWidth().height(48.dp).clickable(onClick = onChangeColor).padding(horizontal = 16.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            Text("تغییر رنگ گفتگو", style = DetailsTextStyle)
+                            Text(stringResource(R.string.change_conversation_color), style = DetailsTextStyle)
                         }
                         Spacer(Modifier.height(16.dp))
                         HorizontalDivider(thickness = Dp.Hairline, color = Color(0xFF404040))
-                        SectionTitle("افراد گفتگو")
+                        SectionTitle(stringResource(R.string.conversation_people))
                         PersonRow(address, contactName, number, color, onChangeColor)
                     }
                 }
@@ -183,7 +184,7 @@ internal fun ContactDetails(
                         containerColor = AccentGreen,
                         contentColor = Color.White,
                     ) {
-                        Icon(Icons.Filled.Call, contentDescription = "تماس")
+                        Icon(Icons.Filled.Call, contentDescription = stringResource(R.string.call))
                     }
                 }
             }
@@ -242,11 +243,13 @@ private fun PersonRow(address: String, contactName: String?, number: String, col
                 ),
             )
         }
-        IconButton(onClick = onChangeColor, modifier = Modifier.semantics { contentDescription = "تغییر رنگ" }) {
+        val changeColorDesc = stringResource(R.string.change_color)
+        IconButton(onClick = onChangeColor, modifier = Modifier.semantics { contentDescription = changeColorDesc }) {
             Box(Modifier.size(32.dp).background(color, CircleShape))
         }
-        OverflowMenu("گزینه‌های مخاطب", Color(0xFFBDBDBD)) { close ->
-            MenuItem(if (contactName != null) "نمایش مخاطب" else "افزودن به مخاطبان") {
+        OverflowMenu(stringResource(R.string.contact_options), Color(0xFFBDBDBD)) { close ->
+            val contactsAppUnavailable = stringResource(R.string.contacts_app_unavailable)
+            MenuItem(if (contactName != null) stringResource(R.string.show_contact) else stringResource(R.string.add_to_contacts)) {
                 close()
                 scope.launch {
                     val contact = withContext(Dispatchers.IO) { SmsRepository.lookupContactUri(context, address) }
@@ -257,14 +260,14 @@ private fun PersonRow(address: String, contactName: String?, number: String, col
                             .setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE)
                             .putExtra(ContactsContract.Intents.Insert.PHONE, address)
                     }
-                    context.startOrToast(intent, "برنامهٔ مخاطبان در دسترس نیست.")
+                    context.startOrToast(intent, contactsAppUnavailable)
                 }
             }
-            MenuItem("کپی شماره") {
+            MenuItem(stringResource(R.string.copy_number)) {
                 close()
                 context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("شمارهٔ تلفن", address))
-                Toast.makeText(context, "شماره کپی شد.", Toast.LENGTH_SHORT).show()
+                    ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.phone_number), address))
+                Toast.makeText(context, context.getString(R.string.number_copied), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -274,19 +277,20 @@ private fun PersonRow(address: String, contactName: String?, number: String, col
 internal fun ContactColorDialog(selected: Color, onSelect: (Color) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("رنگ گفتگو") },
+        title = { Text(stringResource(R.string.conversation_color)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ContactPreferences.palette.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         row.forEach { option ->
+                            val colorName = localizedColorName(option.name)
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(option.color)
                                     .selectable(selected = option.color == selected, role = Role.RadioButton) { onSelect(option.color) }
-                                    .semantics { contentDescription = option.name },
+                                    .semantics { contentDescription = colorName },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (option.color == selected) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White)
@@ -297,7 +301,7 @@ internal fun ContactColorDialog(selected: Color, onSelect: (Color) -> Unit, onDi
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -312,7 +316,7 @@ internal fun formatPhoneNumber(context: Context, address: String): String {
 internal fun isCallable(address: String): Boolean = address.any(Char::isDigit) && address.none(Char::isLetter)
 
 internal fun Context.dial(address: String) =
-    startOrToast(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null)), "برنامهٔ تلفن در دسترس نیست.")
+    startOrToast(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null)), getString(R.string.phone_app_unavailable))
 
 private fun Context.startOrToast(intent: Intent, failure: String) {
     try {

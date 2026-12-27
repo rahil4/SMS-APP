@@ -124,10 +124,10 @@ class MessageNumberUiTest : AppTest() {
         clickOn(phoneAddress)
         rule.onNodeWithText("09121234567").performClick()
         settle()
-        assertShown("تماس")
-        assertShown("کپی")
+        rule.onNodeWithContentDescription("تماس").assertExists()
+        rule.onNodeWithContentDescription("کپی").assertExists()
         // The copy lands on the clipboard, announced by its toast.
-        rule.onNodeWithText("کپی").performClick()
+        rule.onNodeWithContentDescription("کپی").performClick()
         settle()
         val copied = ShadowToast.getTextOfLatestToast()
         if (copied != "شماره تلفن کپی شد.") {
@@ -136,7 +136,7 @@ class MessageNumberUiTest : AppTest() {
         // And the call reaches the dialler with the number in place.
         rule.onNodeWithText("09121234567").performClick()
         settle()
-        rule.onNodeWithText("تماس").performClick()
+        rule.onNodeWithContentDescription("تماس").performClick()
         settle()
         val started = shadowOf(rule.activity).nextStartedActivity
         if (started?.action != Intent.ACTION_DIAL || started.data?.toString() != "tel:09121234567") {

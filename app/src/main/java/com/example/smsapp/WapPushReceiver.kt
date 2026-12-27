@@ -13,7 +13,7 @@ import android.widget.Toast
 internal class WapPushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == "android.provider.Telephony.WAP_PUSH_DELIVER") {
-            Toast.makeText(context, "دریافت و نمایش MMS در این نسخه پشتیبانی نمی‌شود.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, LanguageSettings.localizedString(context, R.string.mms_unsupported), Toast.LENGTH_LONG).show()
         }
     }
 }

@@ -700,8 +700,8 @@ internal object SmsRepository {
 
     @SuppressLint("MissingPermission")
     fun send(context: Context, address: String, body: String, subscriptionId: Int? = null) {
-        require(address.isNotBlank()) { "شمارهٔ گیرنده را وارد کنید." }
-        require(body.isNotBlank()) { "متن پیام خالی است." }
+        require(address.isNotBlank()) { LanguageSettings.localizedString(context, R.string.enter_valid_phone) }
+        require(body.isNotBlank()) { LanguageSettings.localizedString(context, R.string.empty_message_text) }
 
         val smsManager = smsManager(context, subscriptionId)
         val parts = smsManager.divideMessage(body)
