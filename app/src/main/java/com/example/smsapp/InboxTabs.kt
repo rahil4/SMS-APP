@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -204,7 +205,8 @@ internal fun localizedPresetName(id: String, fallback: String): String = when (i
 
 /**
  * The tabs at the bottom of the blue bar, from the right: the main tab, the default categories, one's own
- * groups, and the archive last of all, in the same scrolling row. A tap chooses a tab; a tap on the tab that
+ * groups, and the archive last of all. While they all fit they share the bar's width evenly; more than fit
+ * scroll sideways in the same row. A tap chooses a tab; a tap on the tab that
  * is already chosen opens its menu at once, so no picture wears an arrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -236,107 +238,128 @@ internal fun InboxTabs(
             .height(IntrinsicSize.Min)
             .alpha(if (isEnabled) 1f else 0.5f),
     ) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp)) {
-            LabelTab(
-                label = stringResource(R.string.tab_all),
-                icon = {
-                    InboxGlyph(
-                        tint = tabColor(selected == InboxTab.Main, contentColor),
-                        modifier = Modifier.size(tabIconSize),
-                    )
-                },
-                unreadCount = unreadCounts[InboxTab.Main] ?: 0,
-                isSelected = selected == InboxTab.Main,
-                isEnabled = isEnabled,
-                contentColor = contentColor,
-                onSelect = { onSelect(InboxTab.Main) },
-            ) { close ->
-                SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Main)) {
-                    ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Main), it)
-                }
-                MenuItem(stringResource(R.string.new_group)) { close(); onCreateGroup() }
-            }
-            InboxTab.defaultCategories.filter { groups.isVisible(it) }.forEach { tab ->
-                key(InboxTab.id(tab)) {
-                    LabelTab(
-                        label = localizedTabLabel(tab),
-                        icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(tabIconSize)) },
-                        unreadCount = unreadCounts[tab] ?: 0,
-                        isMuted = groups.isMuted(tab),
-                        isSelected = selected == tab,
-                        isEnabled = isEnabled,
-                        contentColor = contentColor,
-                        onSelect = { onSelect(tab) },
-                    ) { close ->
-                        SwitchItem(stringResource(R.string.mute), groups.isMuted(tab)) { ConversationGroupsRepository.setMuted(context, InboxTab.id(tab), it) }
-                        SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(tab)) {
-                            ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(tab), it)
-                        }
-                        MenuItem(stringResource(R.string.bar_color)) { close(); coloringTab = tab }
-                    }
-                }
-            }
-            groups.names.forEachIndexed { index, name ->
-                key(name) {
-                  if (groups.isVisible(InboxTab.Group(name))) {
-                    LabelTab(
-                        label = name,
-                        icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(tabIconSize)) },
-                        unreadCount = unreadCounts[InboxTab.Group(name)] ?: 0,
-                        isMuted = name in groups.mutedNames,
-                        isSelected = selected == InboxTab.Group(name),
-                        isEnabled = isEnabled,
-                        position = index,
-                        contentColor = contentColor,
-                        onSelect = { onSelect(InboxTab.Group(name)) },
-                    ) { close ->
-                        MenuItem(stringResource(R.string.add_conversations)) { close(); onAddConversations(name) }
-                        SwitchItem(stringResource(R.string.mute), name in groups.mutedNames) { ConversationGroupsRepository.setMuted(context, name, it) }
-                        SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Group(name))) {
-                            ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Group(name)), it)
-                        }
-                        MenuItem(stringResource(R.string.rename)) { close(); renamedGroup = name }
-                        MenuItem(stringResource(R.string.bar_color)) { close(); coloringTab = InboxTab.Group(name) }
-                        // The menu stays open for these two, because the tab can have more than one place to go.
-                        MenuItem(stringResource(R.string.move_right), enabled = index > 0) {
-                            ConversationGroupsRepository.moveGroup(context, name, towardsFirst = true)
-                        }
-                        MenuItem(stringResource(R.string.move_left), enabled = index < groups.names.lastIndex) {
-                            ConversationGroupsRepository.moveGroup(context, name, towardsFirst = false)
-                        }
-                        MenuItem(stringResource(R.string.delete_group), color = MaterialTheme.colorScheme.error) { close(); deletedGroup = name }
-                    }
-                  }
-                }
-            }
-        // The archive stands with the categories, last in the same row; a picture leaves room for them.
-        val isArchiveSelected = selected == InboxTab.Archive
-        val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
-        val archiveDesc = stringResource(R.string.archive)
-        var isArchiveMenuOpen by remember { mutableStateOf(false) }
-        Box {
-            Tab(
-                isSelected = isArchiveSelected,
-                isEnabled = isEnabled,
-                onClick = { if (isArchiveSelected) isArchiveMenuOpen = true else onSelect(InboxTab.Archive) },
-                onClickLabel = if (isArchiveSelected) stringResource(R.string.open_menu) else null,
-                contentColor = contentColor,
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // The tabs standing in the bar, in order, and what each takes: the icon, the tab's own
+            // padding, and room for an unread badge when there is one.
+            val visibleDefaults = InboxTab.defaultCategories.filter { groups.isVisible(it) }
+            val visibleGroups = groups.names.filter { groups.isVisible(InboxTab.Group(it)) }
+            fun tabWidth(unread: Int) = 20.dp + tabIconSize + if (unread > 0) 28.dp else 0.dp
+            val tabsWidth = tabWidth(unreadCounts[InboxTab.Main] ?: 0) +
+                visibleDefaults.fold(0.dp) { total, tab -> total + tabWidth(unreadCounts[tab] ?: 0) } +
+                visibleGroups.fold(0.dp) { total, name -> total + tabWidth(unreadCounts[InboxTab.Group(name)] ?: 0) } +
+                tabWidth(unreadCounts[InboxTab.Archive] ?: 0) + 8.dp
+            // While every tab fits, they share the bar's width evenly and its far end is not left
+            // empty; more tabs than fit scroll sideways, as they always have.
+            val fits = tabsWidth <= maxWidth - 4.dp
+            val scrollState = rememberScrollState()
+            Row(
+                if (fits) Modifier.fillMaxWidth().padding(start = 4.dp)
+                else Modifier.fillMaxWidth().horizontalScroll(scrollState).padding(start = 4.dp),
             ) {
-                Box {
-                    ArchiveGlyph(
-                        tint = tabColor(isArchiveSelected, contentColor),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(tabIconSize)
-                            .semantics { contentDescription = archiveDesc },
-                    )
-                    if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
+                LabelTab(
+                    modifier = if (fits) Modifier.weight(1f) else Modifier,
+                    label = stringResource(R.string.tab_all),
+                    icon = {
+                        InboxGlyph(
+                            tint = tabColor(selected == InboxTab.Main, contentColor),
+                            modifier = Modifier.size(tabIconSize),
+                        )
+                    },
+                    unreadCount = unreadCounts[InboxTab.Main] ?: 0,
+                    isSelected = selected == InboxTab.Main,
+                    isEnabled = isEnabled,
+                    contentColor = contentColor,
+                    onSelect = { onSelect(InboxTab.Main) },
+                ) { close ->
+                    SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Main)) {
+                        ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Main), it)
+                    }
+                    MenuItem(stringResource(R.string.new_group)) { close(); onCreateGroup() }
+                }
+                visibleDefaults.forEach { tab ->
+                    key(InboxTab.id(tab)) {
+                        LabelTab(
+                            modifier = if (fits) Modifier.weight(1f) else Modifier,
+                            label = localizedTabLabel(tab),
+                            icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(tabIconSize)) },
+                            unreadCount = unreadCounts[tab] ?: 0,
+                            isMuted = groups.isMuted(tab),
+                            isSelected = selected == tab,
+                            isEnabled = isEnabled,
+                            contentColor = contentColor,
+                            onSelect = { onSelect(tab) },
+                        ) { close ->
+                            SwitchItem(stringResource(R.string.mute), groups.isMuted(tab)) { ConversationGroupsRepository.setMuted(context, InboxTab.id(tab), it) }
+                            SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(tab)) {
+                                ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(tab), it)
+                            }
+                            MenuItem(stringResource(R.string.bar_color)) { close(); coloringTab = tab }
+                        }
+                    }
+                }
+                groups.names.forEachIndexed { index, name ->
+                    key(name) {
+                      if (groups.isVisible(InboxTab.Group(name))) {
+                        LabelTab(
+                            modifier = if (fits) Modifier.weight(1f) else Modifier,
+                            label = name,
+                            icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(tabIconSize)) },
+                            unreadCount = unreadCounts[InboxTab.Group(name)] ?: 0,
+                            isMuted = name in groups.mutedNames,
+                            isSelected = selected == InboxTab.Group(name),
+                            isEnabled = isEnabled,
+                            position = index,
+                            contentColor = contentColor,
+                            onSelect = { onSelect(InboxTab.Group(name)) },
+                        ) { close ->
+                            MenuItem(stringResource(R.string.add_conversations)) { close(); onAddConversations(name) }
+                            SwitchItem(stringResource(R.string.mute), name in groups.mutedNames) { ConversationGroupsRepository.setMuted(context, name, it) }
+                            SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Group(name))) {
+                                ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Group(name)), it)
+                            }
+                            MenuItem(stringResource(R.string.rename)) { close(); renamedGroup = name }
+                            MenuItem(stringResource(R.string.bar_color)) { close(); coloringTab = InboxTab.Group(name) }
+                            // The menu stays open for these two, because the tab can have more than one place to go.
+                            MenuItem(stringResource(R.string.move_right), enabled = index > 0) {
+                                ConversationGroupsRepository.moveGroup(context, name, towardsFirst = true)
+                            }
+                            MenuItem(stringResource(R.string.move_left), enabled = index < groups.names.lastIndex) {
+                                ConversationGroupsRepository.moveGroup(context, name, towardsFirst = false)
+                            }
+                            MenuItem(stringResource(R.string.delete_group), color = MaterialTheme.colorScheme.error) { close(); deletedGroup = name }
+                        }
+                      }
+                    }
+                }
+            // The archive stands with the categories, last in the same row; a picture leaves room for them.
+            val isArchiveSelected = selected == InboxTab.Archive
+            val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
+            val archiveDesc = stringResource(R.string.archive)
+            var isArchiveMenuOpen by remember { mutableStateOf(false) }
+            Box(Modifier.then(if (fits) Modifier.weight(1f) else Modifier), contentAlignment = Alignment.Center) {
+                Tab(
+                    isSelected = isArchiveSelected,
+                    isEnabled = isEnabled,
+                    onClick = { if (isArchiveSelected) isArchiveMenuOpen = true else onSelect(InboxTab.Archive) },
+                    onClickLabel = if (isArchiveSelected) stringResource(R.string.open_menu) else null,
+                    contentColor = contentColor,
+                ) {
+                    Box {
+                        ArchiveGlyph(
+                            tint = tabColor(isArchiveSelected, contentColor),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(tabIconSize)
+                                .semantics { contentDescription = archiveDesc },
+                        )
+                        if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
+                    }
+                }
+                DropdownMenu(expanded = isArchiveMenuOpen, onDismissRequest = { isArchiveMenuOpen = false }) {
+                    SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Archive)) {
+                        ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Archive), it)
+                    }
                 }
             }
-            DropdownMenu(expanded = isArchiveMenuOpen, onDismissRequest = { isArchiveMenuOpen = false }) {
-                SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Archive)) {
-                    ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Archive), it)
-                }
             }
-        }
         }
     }
 
@@ -427,6 +450,7 @@ internal fun GroupColorDialog(selected: Color, onSelect: (Color) -> Unit, onDism
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LabelTab(
+    modifier: Modifier = Modifier,
     label: String,
     unreadCount: Int,
     isSelected: Boolean,
@@ -448,7 +472,7 @@ private fun LabelTab(
             inView.bringIntoView()
         }
     }
-    Box(Modifier.bringIntoViewRequester(inView)) {
+    Box(modifier.then(Modifier.bringIntoViewRequester(inView)), contentAlignment = Alignment.Center) {
         Tab(
             isSelected = isSelected,
             isEnabled = isEnabled,
