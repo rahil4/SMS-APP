@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -214,6 +215,12 @@ class MainActivity : ComponentActivity() {
     private val contactsPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasContactsPermission = granted
         refreshToken++
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        // The chosen language from the first frame: the activity's configuration carries it into
+        // every window it owns — menus and dialogs resolve their words from it, not from the device.
+        super.attachBaseContext(LanguageSettings.localizedContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -454,10 +461,7 @@ private fun SmsApp(
 ) {
     MaterialTheme(colorScheme = AppColors) {
         val language = LanguageSettings.code
-        val baseContext = LocalContext.current
-        val localizedContext = remember(language) { LanguageSettings.localizedContext(baseContext, language) }
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalContext provides localizedContext,
             LocalLayoutDirection provides if (language == LanguageSettings.English) LayoutDirection.Ltr else LayoutDirection.Rtl,
         ) {
             val context = LocalContext.current
@@ -2395,6 +2399,9 @@ private fun SettingsScreen(
                                 .clickable(role = Role.RadioButton) {
                                     LanguageSettings.set(context, option)
                                     choosingLanguage = false
+                                    // The activity's configuration carries the language into every
+                                    // window; a restart applies the new one everywhere at once.
+                                    context.findActivity()?.recreate()
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

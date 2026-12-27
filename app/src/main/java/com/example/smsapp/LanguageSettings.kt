@@ -1,6 +1,8 @@
 package com.example.smsapp
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
@@ -62,4 +64,14 @@ internal object LanguageSettings {
 
     private const val PREFERENCES_NAME = "language_prefs"
     private const val KEY = "code"
+}
+
+/** The activity behind a context chain (configuration wrappers included), if there is one. */
+internal fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
