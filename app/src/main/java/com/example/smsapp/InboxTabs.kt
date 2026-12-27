@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -68,6 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -89,7 +89,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -227,6 +229,9 @@ internal fun InboxTabs(
     var coloringTab by remember { mutableStateOf<InboxTab?>(null) }
     val contentColor = barContentColor(barColor)
     val tabIconSize = TabIconSize.dp
+    // The bar's own width, measured as it lies out: whether the tabs fit in it decides below.
+    var barWidthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
 
     Row(
         Modifier
@@ -238,7 +243,7 @@ internal fun InboxTabs(
             .height(IntrinsicSize.Min)
             .alpha(if (isEnabled) 1f else 0.5f),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().onSizeChanged { barWidthPx = it.width }) {
             // The tabs standing in the bar, in order, and what each takes: the icon, the tab's own
             // padding, and room for an unread badge when there is one.
             val visibleDefaults = InboxTab.defaultCategories.filter { groups.isVisible(it) }
@@ -250,7 +255,7 @@ internal fun InboxTabs(
                 tabWidth(unreadCounts[InboxTab.Archive] ?: 0) + 8.dp
             // While every tab fits, they share the bar's width evenly and its far end is not left
             // empty; more tabs than fit scroll sideways, as they always have.
-            val fits = tabsWidth <= maxWidth - 4.dp
+            val fits = barWidthPx > 0 && tabsWidth <= with(density) { barWidthPx.toDp() } - 4.dp
             val scrollState = rememberScrollState()
             Row(
                 if (fits) Modifier.fillMaxWidth().padding(start = 4.dp)
