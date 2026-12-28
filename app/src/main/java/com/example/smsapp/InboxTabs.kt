@@ -250,13 +250,19 @@ internal fun InboxTabs(
         // While every tab fits, they share the bar's width evenly and its far end is not left
         // empty; more tabs than fit scroll sideways, as they always have.
         val fits = tabsWidth <= LocalConfiguration.current.screenWidthDp.dp - 4.dp
+        // Each tab then takes its equal share as a fixed width, worked out here instead of being
+        // measured during layout: the weighted two-pass measure inside this intrinsic-height row
+        // could keep the whole screen recomposing under load and never go idle.
+        val slotWidth = if (fits) {
+            (LocalConfiguration.current.screenWidthDp.dp - 4.dp) / (visibleDefaults.size + visibleGroups.size + 2)
+        } else 0.dp
         val scrollState = rememberScrollState()
         Row(
             if (fits) Modifier.fillMaxWidth().padding(start = 4.dp)
             else Modifier.fillMaxWidth().horizontalScroll(scrollState).padding(start = 4.dp),
         ) {
             LabelTab(
-                modifier = if (fits) Modifier.weight(1f) else Modifier,
+                modifier = if (fits) Modifier.width(slotWidth) else Modifier,
                 label = stringResource(R.string.tab_all),
                 icon = {
                     InboxGlyph(
@@ -278,7 +284,7 @@ internal fun InboxTabs(
             visibleDefaults.forEach { tab ->
                 key(InboxTab.id(tab)) {
                     LabelTab(
-                        modifier = if (fits) Modifier.weight(1f) else Modifier,
+                        modifier = if (fits) Modifier.width(slotWidth) else Modifier,
                         label = localizedTabLabel(tab),
                         icon = { tabGlyph(tab, groups, tabColor(selected == tab, contentColor), Modifier.size(tabIconSize)) },
                         unreadCount = unreadCounts[tab] ?: 0,
@@ -300,7 +306,7 @@ internal fun InboxTabs(
                 key(name) {
                   if (groups.isVisible(InboxTab.Group(name))) {
                     LabelTab(
-                        modifier = if (fits) Modifier.weight(1f) else Modifier,
+                        modifier = if (fits) Modifier.width(slotWidth) else Modifier,
                         label = name,
                         icon = { tabGlyph(InboxTab.Group(name), groups, tabColor(selected == InboxTab.Group(name), contentColor), Modifier.size(tabIconSize)) },
                         unreadCount = unreadCounts[InboxTab.Group(name)] ?: 0,
@@ -330,34 +336,34 @@ internal fun InboxTabs(
                   }
                 }
             }
-        // The archive stands with the categories, last in the same row; a picture leaves room for them.
-        val isArchiveSelected = selected == InboxTab.Archive
-        val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
-        val archiveDesc = stringResource(R.string.archive)
-        var isArchiveMenuOpen by remember { mutableStateOf(false) }
-        Box(Modifier.then(if (fits) Modifier.weight(1f) else Modifier), contentAlignment = Alignment.Center) {
-            Tab(
-                isSelected = isArchiveSelected,
-                isEnabled = isEnabled,
-                onClick = { if (isArchiveSelected) isArchiveMenuOpen = true else onSelect(InboxTab.Archive) },
-                onClickLabel = if (isArchiveSelected) stringResource(R.string.open_menu) else null,
-                contentColor = contentColor,
-            ) {
-                Box {
-                    ArchiveGlyph(
-                        tint = tabColor(isArchiveSelected, contentColor),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(tabIconSize)
-                            .semantics { contentDescription = archiveDesc },
-                    )
-                    if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
+            // The archive stands with the categories, last in the same row; a picture leaves room for them.
+            val isArchiveSelected = selected == InboxTab.Archive
+            val archivedCount = unreadCounts[InboxTab.Archive] ?: 0
+            val archiveDesc = stringResource(R.string.archive)
+            var isArchiveMenuOpen by remember { mutableStateOf(false) }
+            Box(if (fits) Modifier.width(slotWidth) else Modifier, contentAlignment = Alignment.Center) {
+                Tab(
+                    isSelected = isArchiveSelected,
+                    isEnabled = isEnabled,
+                    onClick = { if (isArchiveSelected) isArchiveMenuOpen = true else onSelect(InboxTab.Archive) },
+                    onClickLabel = if (isArchiveSelected) stringResource(R.string.open_menu) else null,
+                    contentColor = contentColor,
+                ) {
+                    Box {
+                        ArchiveGlyph(
+                            tint = tabColor(isArchiveSelected, contentColor),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp).size(tabIconSize)
+                                .semantics { contentDescription = archiveDesc },
+                        )
+                        if (archivedCount > 0) UnreadBadge(archivedCount, isMuted = false, Modifier.align(Alignment.TopEnd))
+                    }
+                }
+                DropdownMenu(expanded = isArchiveMenuOpen, onDismissRequest = { isArchiveMenuOpen = false }) {
+                    SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Archive)) {
+                        ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Archive), it)
+                    }
                 }
             }
-            DropdownMenu(expanded = isArchiveMenuOpen, onDismissRequest = { isArchiveMenuOpen = false }) {
-                SwitchItem(stringResource(R.string.unread_only), groups.isUnreadOnly(InboxTab.Archive)) {
-                    ConversationGroupsRepository.setUnreadOnly(context, InboxTab.id(InboxTab.Archive), it)
-                }
-            }
-        }
         }
     }
 
